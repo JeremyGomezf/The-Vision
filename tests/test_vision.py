@@ -1,9 +1,10 @@
+import io
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from vision import agente, config, herramientas, programador, rag, router
+from vision import agente, config, herramientas, ollama, programador, rag, router
 from vision.memoria import Memoria
 
 
@@ -52,6 +53,15 @@ class Pruebas(unittest.TestCase):
             final = programador.crear("p.py", "imprime 2", lambda *_: True, lambda *_: None)
         self.assertTrue(final.startswith("guardado"))
         self.assertTrue(final.strip().endswith("2"))
+
+    def test_respuesta_por_pedazos(self):
+        falso = io.BytesIO(
+            b'{"message": {"content": "Ho"}}\n{"message": {"content": "la"}}\n{"done": true}\n')
+        pedazos = []
+        with patch("urllib.request.urlopen", return_value=falso):
+            mensaje = ollama.chat("m", [], al_token=pedazos.append)
+        self.assertEqual(pedazos, ["Ho", "la"])
+        self.assertEqual(mensaje["content"], "Hola")
 
     def test_busqueda_en_documentos(self):
         def falso(textos):

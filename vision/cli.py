@@ -21,6 +21,10 @@ def aprobar(nombre, argumentos):
     return input("  ¿Permitir? (s/n) ").strip().lower() == "s"
 
 
+def mostrar(pedazo):
+    print(pedazo, end="", flush=True)
+
+
 def turno(texto, memoria, indice):
     con_herramientas = texto.startswith("/agente ")
     pregunta = texto.removeprefix("/agente ")
@@ -28,10 +32,10 @@ def turno(texto, memoria, indice):
     modelo = config.MODELOS[tipo]
     sistema = agente.contexto(memoria.notas(), indice.buscar(pregunta))
     print(f"[{modelo}] pensando...")
-    respuesta = agente.responder(modelo, pregunta, memoria.recientes(), sistema, aprobar, con_herramientas)
+    respuesta = agente.responder(modelo, pregunta, memoria.recientes(), sistema, aprobar, con_herramientas, mostrar)
+    print()
     memoria.guardar("user", pregunta)
     memoria.guardar("assistant", respuesta)
-    return respuesta
 
 
 def main():
@@ -68,7 +72,7 @@ def main():
             elif texto.startswith("/") and not texto.startswith("/agente "):
                 print("No conozco ese comando. Usa /ayuda.")
             else:
-                print(turno(texto, memoria, indice))
+                turno(texto, memoria, indice)
         except ErrorModelo as error:
             print(error)
     memoria.cerrar()

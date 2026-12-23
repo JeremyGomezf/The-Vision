@@ -17,11 +17,12 @@ def contexto(notas, fragmentos):
     return "\n\n".join(partes)
 
 
-def responder(modelo, pregunta, historial, sistema, aprobar, con_herramientas=False):
+def responder(modelo, pregunta, historial, sistema, aprobar, con_herramientas=False, al_token=None):
     mensajes = [{"role": "system", "content": sistema}, *historial, {"role": "user", "content": pregunta}]
     esquemas = herramientas.esquemas() if con_herramientas else None
     for _ in range(config.MAX_PASOS_AGENTE):
-        mensaje = ollama.chat(modelo, mensajes, esquemas)
+        extra = {"al_token": al_token} if al_token else {}
+        mensaje = ollama.chat(modelo, mensajes, esquemas, **extra)
         llamadas = mensaje.get("tool_calls") or []
         if not llamadas:
             return mensaje.get("content", "")
@@ -30,4 +31,7 @@ def responder(modelo, pregunta, historial, sistema, aprobar, con_herramientas=Fa
             nombre = llamada["function"]["name"]
             resultado = herramientas.usar(nombre, llamada["function"].get("arguments") or {}, aprobar)
             mensajes.append({"role": "tool", "tool_name": nombre, "content": resultado})
-    return "Me detuve: demasiados pasos seguidos sin terminar."
+    aviso = "Me detuve: demasiados pasos seguidos sin terminar."
+    if al_token:
+        al_token(aviso)
+    return aviso
