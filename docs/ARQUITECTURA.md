@@ -6,8 +6,18 @@ consola (`cli.py`) -> selector (`router.py`) -> agente (`agente.py`) -> modelo l
 | --- | --- | --- |
 | cli.py, router.py, memoria.py | consola, elección de modelo, historial | Jeremy |
 | ollama.py, rag.py | modelos y documentos | Adrian |
-| ejecucion.py, texto.py | correr programas y avisar qué tocan; comparar textos y números | Donovan |
+| ejecucion.py, calculadora.py, texto.py | correr programas y avisar qué tocan; hacer cuentas; comparar textos | Donovan |
 | agente.py, herramientas.py, programador.py, tests/ | acciones, equipo de modelos, pruebas | Donovan |
-| evaluacion/ | 20 preguntas para comparar modelos; usa `agente.py` y `rag.py` tal como el programa | Donovan |
+| evaluacion/ | preguntas y tareas para comparar modelos; usa `agente.py` y `rag.py` tal como el programa | Donovan |
+
+## Seguridad
+
+Un documento o un archivo puede traer texto escrito para manipular al modelo. Por eso la protección está en el
+código y no depende de que el modelo obedezca:
+
+- Los documentos viajan con la pregunta, entre etiquetas que cambian cada vez, y nunca con las reglas del sistema.
+- `herramientas.resolver` es la única puerta a los archivos: nada sale de `trabajo`.
+- Todo lo que cambia algo pasa por `herramientas.autorizar`, que muestra qué va a pasar y anota la respuesta.
+- Un programa ejecutado **sí** puede salir de `trabajo`: lo único que lo frena es que leas el código antes de aprobar.
 
 Actualiza este archivo en el mismo pull request que cambie la estructura.

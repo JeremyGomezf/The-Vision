@@ -5,6 +5,8 @@
 - [ ] (Jeremy) Mostrar la respuesta palabra por palabra
 - [ ] (Adrian) Guardar el índice de documentos en SQLite para no reindexar cada vez
 - [x] (Donovan) Armar 20 preguntas de evaluación y un script que las corra
+- [x] (Donovan) Que `/programar` se corrija solo y que el agente trabaje con respaldos y permisos claros
+- [ ] (Donovan) Evaluar con un modelo real y ajustar las instrucciones del agente y del programador
 - [ ] (todos) Correr `python -m evaluacion` en su PC y elegir modelo con los resultados
 
 ## Después

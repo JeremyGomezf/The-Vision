@@ -11,7 +11,7 @@ MODELOS = {
 }
 CONTEXTO = int(os.environ.get("VISION_CONTEXTO", "8192"))  # tokens; súbelo si tu PC aguanta
 TURNOS_EN_MEMORIA = 12
-MAX_PASOS_AGENTE = 6
+MAX_PASOS_AGENTE = 12
 DOCUMENTOS = RAIZ / "documentos"  # lo que la IA puede leer como referencia
 TRABAJO = RAIZ / "trabajo"  # única carpeta donde el agente toca archivos
 BASE_DATOS = RAIZ / "vision.db"

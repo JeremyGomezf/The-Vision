@@ -122,7 +122,7 @@ def _probar(archivo, codigo, ejemplos, aprobar, avisar):
     permiso = {"archivo": archivo, "código": "el que acabas de aprobar"}
     if ejemplos:
         permiso["veces"] = f"{len(ejemplos)} con los ejemplos y una contigo"
-    if not aprobar("ejecutar_python", {**permiso, **herramientas.advertencia(codigo)}):
+    if not herramientas.autorizar("ejecutar_python", {**permiso, **herramientas.advertencia(codigo)}, aprobar):
         return f"{guardado}. No se ejecutó.", None
 
     ruta, logro = herramientas.resolver(archivo), ""
@@ -212,11 +212,13 @@ def crear(archivo, pedido, aprobar, avisar=print):
 
     try:
         mensaje, listo = _hasta_que_funcione(archivo, codigo, base, ejemplos, aprobar, avisar)
-    except ollama.ErrorModelo as error:
+    except (ollama.ErrorModelo, OSError) as error:
         mensaje, listo = str(error), False
+    except KeyboardInterrupt:
+        mensaje, listo = "Lo detuviste.", False
     if not listo and original is not None and (not ruta.is_file() or ruta.read_bytes() != original):
         avisar(f"\n{mensaje}")
-        if aprobar("volver_a_la_version_anterior", {"archivo": archivo}):
+        if herramientas.autorizar("volver_a_la_version_anterior", {"archivo": archivo}, aprobar):
             ruta.write_bytes(original)
             return f"{archivo} quedó como estaba."
         return f"{archivo} quedó con la última versión, que falla."

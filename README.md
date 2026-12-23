@@ -26,7 +26,7 @@ Si tu PC no puede con gpt-oss, usa Gemma para todo. En PowerShell:
 | --- | --- |
 | texto normal | conversa; elige el modelo según la pregunta |
 | `/indexar` | lee la carpeta `documentos` para responder sobre ella |
-| `/agente <tarea>` | crea, lee y ejecuta archivos en `trabajo`, con tu permiso |
+| `/agente <tarea>` | trabaja con los archivos de `trabajo`: lee, busca, calcula, crea, cambia, mueve, borra y ejecuta. Pide permiso para todo lo que cambia algo |
 | `/programar <archivo.py> <pedido>` | un modelo planifica, otro programa y otro revisa; lo prueba con ejemplos que tú apruebas y corrige lo que falle. Si el archivo ya existe, lo modifica |
 | `/recordar <dato>` | nota permanente |
 | `/olvidar` | borra historial y notas |
@@ -40,13 +40,20 @@ Antes de cada permiso ves el código, o qué cambia, y un aviso si parece delica
 archivos o se conecta a internet. El aviso es una ayuda, no una garantía: lee antes de responder `s`.
 Ctrl+C detiene el programa sin cerrar The Vision.
 
+## Si el agente se equivoca
+
+Antes de cambiar o borrar un archivo guarda una copia (las 20 últimas de cada uno) en `trabajo/.vision/respaldos`.
+Para volver atrás: `/agente restaura notas.txt`. Lo que aprobaste y lo que negaste queda en
+`trabajo/.vision/registro.jsonl`. Lo que cambie un programa mientras se ejecuta **no** tiene respaldo.
+
 ## Comparar modelos
 
     python -m evaluacion gemma4:e4b otro-modelo
 
-Pasa 20 preguntas por cada modelo (sin nombres, usa los de `vision/config.py`) y guarda aciertos,
-segundos y respuestas en `evaluacion/resultados/`. Necesita `embeddinggemma`. La nota busca palabras
-clave, así que lee las respuestas antes de decidir.
+Pasa 20 preguntas y 8 tareas del agente por cada modelo (sin nombres, usa los de `vision/config.py`) y guarda
+aciertos, segundos y respuestas en `evaluacion/resultados/`. Necesita `embeddinggemma`. Las tareas se hacen en una
+carpeta temporal y nunca ejecutan código. La nota de las preguntas busca palabras clave, así que lee las
+respuestas antes de decidir.
 
 ## Pruebas
 

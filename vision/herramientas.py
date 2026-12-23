@@ -1,33 +1,252 @@
-"""Lo que el agente puede hacer. Todo queda dentro de la carpeta 'trabajo'."""
+"""Lo que el agente puede hacer. Todo queda dentro de la carpeta 'trabajo'.
+
+Antes de cambiar algo se pide permiso, la decisión queda anotada y se guarda un respaldo.
+"""
 import difflib
+import json
+import os
+import re
+import shutil
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from itertools import islice
+from pathlib import Path
 
 from . import config, ejecucion
+from .calculadora import calcular
+from .texto import normalizar
 
 SIN_PERMISO = "el usuario no dio permiso"
+RESERVADA = ".vision"  # respaldos y registro: el agente no la ve ni la toca
+OCULTOS = {RESERVADA, "__pycache__", ".gitkeep"}
+# Nombres especiales de Windows: guardar en «NUL» parece funcionar, pero no guarda nada.
+DISPOSITIVOS = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)\s*(\..*)?", re.IGNORECASE)
+MAX_LECTURA = 6000  # caracteres por llamada, para no llenar el contexto del modelo
+MAX_BUSQUEDA = 1_000_000  # bytes: los archivos más grandes no se revisan al buscar
+MAX_RESPALDOS = 20  # por archivo
+
+
+# --- Rutas y lectura
 
 
 def resolver(nombre):
     """Convierte el nombre que da el modelo en una ruta, solo si queda dentro de la carpeta de trabajo."""
     base = config.TRABAJO.resolve()
-    destino = (base / nombre).resolve()
-    if destino != base and base not in destino.parents:
-        raise ValueError("ruta fuera de la carpeta de trabajo")
+    nombre = nombre.strip().replace("\\", "/")
+    primera, *resto = nombre.split("/", 1)
+    if resto and primera == base.name and not (base / primera).exists():
+        nombre = resto[0] or "."  # los modelos suelen escribir «trabajo/notas.txt»
+    # Primero sin tocar el disco: solo comprobar «\\servidor\x» ya haría que Windows se conecte a ese servidor.
+    destino = Path(os.path.abspath(base / nombre))
+    if destino.is_relative_to(base):
+        destino = destino.resolve()  # y ahora siguiendo los enlaces, que pueden llevar afuera
+    if not destino.is_relative_to(base):
+        raise ValueError("ruta fuera de la carpeta de trabajo; usa una relativa, como notas.txt")
+    relativa = destino.relative_to(base)
+    if relativa.parts and relativa.parts[0].casefold() == RESERVADA:
+        raise ValueError(f"la carpeta {RESERVADA} está reservada")
+    # En Windows, «a.txt:b» escribe en un lugar que no se ve.
+    if ":" in str(relativa) or any(map(DISPOSITIVOS.fullmatch, relativa.parts)):
+        raise ValueError(f"{nombre} no es un nombre de archivo permitido")
     return destino
 
 
+def _relativa(ruta):
+    return ruta.relative_to(config.TRABAJO.resolve()).as_posix()
+
+
+def _contenido(carpeta):
+    """Lo que hay en la carpeta y dentro de ella, sin seguir enlaces que lleven afuera."""
+    base = config.TRABAJO.resolve()
+    for ruta in sorted(carpeta.rglob("*")):
+        if not OCULTOS & set(ruta.relative_to(base).parts) and base in ruta.resolve().parents:
+            yield ruta
+
+
+def _carpeta(nombre):
+    ruta = resolver(nombre)
+    if not ruta.is_dir():
+        raise ValueError(f"no existe la carpeta {nombre}")
+    return ruta
+
+
+def _archivo(nombre):
+    ruta = resolver(nombre)
+    if ruta.is_file():
+        return ruta
+    existentes = [_relativa(r) for r in _contenido(config.TRABAJO.resolve()) if r.is_file()]
+    parecidos = difflib.get_close_matches(nombre, existentes, n=1)
+    raise ValueError(f"no existe el archivo {nombre}" + (f"; ¿quisiste decir {parecidos[0]}?" if parecidos else ""))
+
+
+def _leer_texto(ruta):
+    """Devuelve (texto, codificación, salto de línea), para poder guardarlo después igual que estaba."""
+    datos = ruta.read_bytes()
+    if b"\0" in datos[:8192]:
+        raise ValueError(f"{ruta.name} no es un archivo de texto")
+    for codificacion in ("utf-8-sig" if datos.startswith(b"\xef\xbb\xbf") else "utf-8", "cp1252", "latin-1"):
+        try:
+            texto = datos.decode(codificacion)
+            break
+        except UnicodeDecodeError:
+            continue  # latin-1 nunca falla
+    return texto.replace("\r\n", "\n"), codificacion, "\r\n" if b"\r\n" in datos else "\n"
+
+
+# --- Herramientas que solo miran
+
+
 def listar(carpeta="."):
-    return "\n".join(sorted(p.name + ("/" if p.is_dir() else "") for p in resolver(carpeta).iterdir())) or "(vacía)"
+    nombres = [_relativa(r) + ("/" if r.is_dir() else "") for r in islice(_contenido(_carpeta(carpeta)), 201)]
+    if len(nombres) > 200:
+        nombres[200] = "[hay más: lista una subcarpeta]"
+    return "\n".join(nombres) or "(vacía)"
 
 
-def leer(archivo):
-    return resolver(archivo).read_text(encoding="utf-8", errors="replace")[:6000]
+def leer(archivo, desde="1"):
+    lineas = _leer_texto(_archivo(archivo))[0].splitlines(keepends=True)
+    try:
+        inicio = max(int(float(desde)), 1) - 1
+    except (ValueError, OverflowError):
+        raise ValueError("«desde» tiene que ser un número de línea") from None
+    if inicio and inicio >= len(lineas):
+        raise ValueError(f"{archivo} solo tiene {len(lineas)} líneas")
+    trozo, fin = "", inicio
+    while fin < len(lineas) and (not trozo or len(trozo) + len(lineas[fin]) <= MAX_LECTURA):
+        trozo += lineas[fin]
+        fin += 1
+    if len(trozo) > MAX_LECTURA:
+        trozo = trozo[:MAX_LECTURA] + "[línea cortada: es demasiado larga]\n"
+    if fin < len(lineas):
+        trozo += f"[faltan {len(lineas) - fin} líneas: sigue con desde={fin + 1}]"
+    return trozo or "(vacío)"
+
+
+def buscar(texto, carpeta="."):
+    buscado, hallazgos = normalizar(texto), []
+    if not buscado:
+        raise ValueError("falta el texto que hay que buscar")
+    for ruta in _contenido(_carpeta(carpeta)):
+        if not ruta.is_file() or ruta.stat().st_size > MAX_BUSQUEDA:
+            continue
+        try:
+            lineas = _leer_texto(ruta)[0].splitlines()
+        except ValueError:
+            continue  # una imagen, por ejemplo
+        for numero, linea in enumerate(lineas, 1):
+            if buscado in normalizar(linea):
+                if len(hallazgos) == 40:
+                    return "\n".join(hallazgos) + "\n[hay más: busca algo más concreto]"
+                hallazgos.append(f"{_relativa(ruta)}:{numero}: {linea.strip()[:160]}")
+    return "\n".join(hallazgos) or f"«{texto}» no está en ningún archivo"
+
+
+# --- Herramientas que cambian algo
+
+
+def _respaldos(ruta):
+    carpeta = config.TRABAJO.resolve() / RESERVADA / "respaldos" / _relativa(ruta)
+    return carpeta, sorted(r for r in carpeta.glob("*") if r.is_file())
+
+
+def _respaldar(ruta):
+    if not ruta.is_file():
+        return
+    carpeta, copias = _respaldos(ruta)
+    numero = int(copias[-1].name.split("-")[0]) + 1 if copias else 1
+    carpeta.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ruta, carpeta / f"{numero:06d}-{datetime.now():%Y-%m-%d-%H%M%S}")
+    for vieja in copias[: 1 - MAX_RESPALDOS]:
+        vieja.unlink()
+
+
+def _ultimo_respaldo(archivo):
+    ruta = resolver(archivo)
+    copias = _respaldos(ruta)[1]
+    if not copias:
+        raise ValueError(f"no hay respaldos de {archivo}")
+    return ruta, copias[-1]
 
 
 def escribir(archivo, contenido):
     destino = resolver(archivo)
+    if destino.is_dir():
+        raise ValueError(f"{archivo} es una carpeta")
+    _respaldar(destino)
     destino.parent.mkdir(parents=True, exist_ok=True)
     destino.write_text(contenido, encoding="utf-8")
     return f"guardado {archivo} ({len(contenido)} caracteres)"
+
+
+def _reemplazo(archivo, antes, despues):
+    """Calcula el cambio sin guardarlo: si no se puede hacer, no se molesta a la persona pidiendo permiso."""
+    ruta = _archivo(archivo)
+    texto, codificacion, salto = _leer_texto(ruta)
+    antes, despues = antes.replace("\r\n", "\n"), despues.replace("\r\n", "\n")
+    veces = texto.count(antes) if antes else 0
+    if veces > 1:
+        raise ValueError(f"ese texto aparece {veces} veces: incluye más de lo que lo rodea para que sea único")
+    if not veces:
+        lineas = [linea.strip() for linea in texto.splitlines()]
+        parecidas = difflib.get_close_matches(antes.strip().split("\n")[0], lineas, n=1)
+        pista = f"; la línea más parecida es «{parecidas[0]}»" if parecidas else ""
+        raise ValueError(f"ese texto no está en {archivo}{pista}")
+    if antes == despues:
+        raise ValueError("el texto nuevo es igual al que ya está")
+    return ruta, texto, texto.replace(antes, despues), codificacion, salto
+
+
+def reemplazar(archivo, antes, despues):
+    ruta, _, nuevo, codificacion, salto = _reemplazo(archivo, antes, despues)
+    nuevo = nuevo.replace("\n", salto)
+    try:
+        datos = nuevo.encode(codificacion)
+    except UnicodeEncodeError:  # por ejemplo, un emoji en un archivo antiguo
+        datos = nuevo.encode()
+    _respaldar(ruta)
+    ruta.write_bytes(datos)
+    return f"cambiado {archivo}"
+
+
+def _movimiento(origen, destino):
+    desde, hasta = _archivo(origen), resolver(destino)
+    if hasta.is_dir() or destino.rstrip().endswith(("/", "\\")):
+        hasta /= desde.name
+    if hasta.exists():
+        raise ValueError(f"ya existe {_relativa(hasta)}")
+    return desde, hasta
+
+
+def mover(origen, destino):
+    desde, hasta = _movimiento(origen, destino)
+    hasta.parent.mkdir(parents=True, exist_ok=True)
+    desde.rename(hasta)
+    return f"movido {origen} a {_relativa(hasta)}"
+
+
+def borrar(archivo):
+    ruta = _archivo(archivo)
+    _respaldar(ruta)
+    ruta.unlink()
+    return f"borrado {archivo}; se puede recuperar con restaurar"
+
+
+def restaurar(archivo):
+    ruta, respaldo = _ultimo_respaldo(archivo)
+    datos = respaldo.read_bytes()
+    _respaldar(ruta)  # restaurar también se puede deshacer
+    respaldo.unlink()
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    ruta.write_bytes(datos)
+    return f"restaurado {archivo}"
+
+
+def _programa(archivo):
+    ruta = _archivo(archivo)
+    if ruta.suffix.lower() != ".py":
+        raise ValueError("solo se pueden ejecutar archivos .py")
+    return ruta
 
 
 def ejecutar_python(archivo):
@@ -36,11 +255,66 @@ def ejecutar_python(archivo):
     return f"{salida}\n[{resultado.fallo}]" if resultado.fallo else salida
 
 
-def _programa(archivo):
-    ruta = resolver(archivo)
-    if not ruta.is_file():
-        raise ValueError(f"no existe el archivo {archivo}")
-    return ruta
+# --- Catálogo
+
+
+@dataclass(frozen=True)
+class Herramienta:
+    funcion: Callable
+    descripcion: str
+    parametros: dict  # nombre: descripción para el modelo
+    opcionales: tuple = ()
+    pide_permiso: bool = False
+
+
+_ARCHIVO = {"archivo": "ruta relativa, como notas.txt"}
+HERRAMIENTAS = {
+    "listar": Herramienta(
+        listar, "Lista los archivos de la carpeta de trabajo", {"carpeta": "subcarpeta"}, ("carpeta",)),
+    "leer": Herramienta(
+        leer, "Lee un archivo de texto", {**_ARCHIVO, "desde": "número de línea por la que empezar"}, ("desde",)),
+    "buscar": Herramienta(
+        buscar, "Busca un texto dentro de todos los archivos",
+        {"texto": "lo que se busca", "carpeta": "subcarpeta"}, ("carpeta",)),
+    "calcular": Herramienta(
+        calcular, "Hace una cuenta exacta", {"expresion": "por ejemplo (3 + 4) * 2.5"}),
+    "escribir": Herramienta(
+        escribir, "Crea un archivo o lo reescribe entero",
+        {**_ARCHIVO, "contenido": "texto completo del archivo"}, pide_permiso=True),
+    "reemplazar": Herramienta(
+        reemplazar, "Cambia una parte de un archivo y deja igual el resto",
+        {**_ARCHIVO, "antes": "texto exacto que ya está en el archivo", "despues": "texto nuevo"}, pide_permiso=True),
+    "mover": Herramienta(
+        mover, "Mueve un archivo o le cambia el nombre",
+        {"origen": "ruta actual", "destino": "ruta nueva"}, pide_permiso=True),
+    "borrar": Herramienta(borrar, "Borra un archivo", _ARCHIVO, pide_permiso=True),
+    "restaurar": Herramienta(
+        restaurar, "Devuelve un archivo a como estaba antes del último cambio, o recupera uno borrado",
+        _ARCHIVO, pide_permiso=True),
+    "ejecutar_python": Herramienta(ejecutar_python, "Ejecuta un archivo .py", _ARCHIVO, pide_permiso=True),
+}
+
+
+def esquemas():
+    """Las herramientas en el formato que Ollama le pasa al modelo."""
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": nombre,
+                "description": h.descripcion,
+                "parameters": {
+                    "type": "object",
+                    "properties": {p: {"type": "string", "description": d} for p, d in h.parametros.items()},
+                    "required": [p for p in h.parametros if p not in h.opcionales],
+                },
+            },
+        }
+        for nombre, h in HERRAMIENTAS.items()
+    ]
+
+
+# --- Permisos
 
 
 def visible(texto):
@@ -48,9 +322,14 @@ def visible(texto):
     return "".join(c if c.isprintable() or c in "\n\t" else "?" for c in str(texto).replace("\r\n", "\n"))
 
 
-def diferencias(antes, despues):
+def _cambios(antes, despues):
     lineas = list(difflib.unified_diff(antes.splitlines(), despues.splitlines(), lineterm="", n=2))[2:]
-    return "\n".join(lineas) or "(ninguna)"
+    return "\n" + (visible("\n".join(lineas)) or "(ninguno)")
+
+
+def advertencia(codigo):
+    avisos = ejecucion.riesgos(codigo)
+    return {"OJO, este programa": ", ".join(avisos)} if avisos else {}
 
 
 def detallar(nombre, argumentos):
@@ -59,56 +338,69 @@ def detallar(nombre, argumentos):
     if nombre == "escribir":
         ruta = resolver(argumentos["archivo"])
         if ruta.is_file():  # ya existe: se enseña qué cambia, no solo cómo queda
-            antes = ruta.read_text(encoding="utf-8", errors="replace")
             del detalle["contenido"]
-            detalle["cambios"] = "\n" + visible(diferencias(antes, argumentos["contenido"]))
+            detalle["cambios"] = _cambios(_leer_texto(ruta)[0], argumentos["contenido"])
+    elif nombre == "reemplazar":
+        _, antes, despues, *_ = _reemplazo(**argumentos)
+        detalle = {"archivo": detalle["archivo"], "cambios": _cambios(antes, despues)}
+    elif nombre == "mover":
+        detalle["destino"] = visible(_relativa(_movimiento(**argumentos)[1]))
+    elif nombre == "borrar":
+        _archivo(argumentos["archivo"])
+        detalle["nota"] = "queda un respaldo"
+    elif nombre == "restaurar":
+        ruta, respaldo = _ultimo_respaldo(argumentos["archivo"])
+        try:
+            detalle["cambios"] = _cambios(_leer_texto(ruta)[0] if ruta.is_file() else "", _leer_texto(respaldo)[0])
+        except ValueError:
+            detalle["cambios"] = "no se pueden mostrar: no es texto"
     elif nombre == "ejecutar_python":
-        codigo = _programa(argumentos["archivo"]).read_text(encoding="utf-8", errors="replace")
+        codigo = _leer_texto(_programa(argumentos["archivo"]))[0]
         detalle["código"] = "\n" + visible(codigo)
         detalle.update(advertencia(codigo))
     return detalle
 
 
-def advertencia(codigo):
-    avisos = ejecucion.riesgos(codigo)
-    return {"OJO, este programa": ", ".join(avisos)} if avisos else {}
+def autorizar(nombre, detalle, aprobar):
+    """Pregunta a la persona y anota su respuesta. Si no se puede anotar, falla antes de hacer nada."""
+    permitido = bool(aprobar(nombre, detalle))
+    apunte = {
+        "fecha": f"{datetime.now():%Y-%m-%d %H:%M:%S}",
+        "accion": nombre,
+        "archivo": detalle.get("archivo") or detalle.get("origen"),
+        "permitido": permitido,
+    }
+    registro = config.TRABAJO / RESERVADA / "registro.jsonl"
+    registro.parent.mkdir(parents=True, exist_ok=True)
+    with registro.open("a", encoding="utf-8") as archivo:
+        archivo.write(json.dumps(apunte, ensure_ascii=False) + "\n")
+    return permitido
 
 
-# nombre: (función, descripción, parámetros, necesita permiso)
-HERRAMIENTAS = {
-    "listar": (listar, "Lista archivos de la carpeta de trabajo", {"carpeta": "ruta relativa"}, False),
-    "leer": (leer, "Lee un archivo de texto", {"archivo": "ruta relativa"}, False),
-    "escribir": (escribir, "Crea o reemplaza un archivo", {"archivo": "ruta relativa", "contenido": "texto"}, True),
-    "ejecutar_python": (ejecutar_python, "Ejecuta un archivo .py", {"archivo": "ruta relativa"}, True),
-}
-OBLIGATORIOS = {"listar": [], "leer": ["archivo"], "escribir": ["archivo", "contenido"], "ejecutar_python": ["archivo"]}
-
-
-def esquemas():
-    return [
-        {
-            "type": "function",
-            "function": {
-                "name": nombre,
-                "description": descripcion,
-                "parameters": {
-                    "type": "object",
-                    "properties": {p: {"type": "string", "description": d} for p, d in parametros.items()},
-                    "required": OBLIGATORIOS[nombre],
-                },
-            },
-        }
-        for nombre, (_, descripcion, parametros, _) in HERRAMIENTAS.items()
-    ]
+def _validar(herramienta, argumentos):
+    """Deja solo los datos conocidos, como texto. Los modelos pequeños mandan de todo."""
+    datos = {}
+    for nombre in herramienta.parametros:
+        valor = argumentos.get(nombre)
+        if isinstance(valor, (dict, list)):  # pidieron guardar un JSON y lo mandó sin convertir
+            valor = json.dumps(valor, ensure_ascii=False, indent=2)
+        if valor is not None:
+            datos[nombre] = str(valor)
+    faltan = [n for n in herramienta.parametros if n not in datos and n not in herramienta.opcionales]
+    if faltan:
+        raise ValueError(f"faltan datos: {', '.join(faltan)}")
+    return datos
 
 
 def usar(nombre, argumentos, aprobar):
-    if nombre not in HERRAMIENTAS:
-        return f"error: no existe la herramienta {nombre}"
-    funcion, _, _, pide_permiso = HERRAMIENTAS[nombre]
+    """Hace lo que pide el modelo. Siempre devuelve texto: los errores también son para que él los lea."""
+    herramienta = HERRAMIENTAS.get(nombre)
+    if not herramienta:
+        return f"error: no existe la herramienta {nombre}; hay: {', '.join(HERRAMIENTAS)}"
     try:
-        if pide_permiso and not aprobar(nombre, detallar(nombre, argumentos)):
+        argumentos = _validar(herramienta, argumentos)
+        if herramienta.pide_permiso and not autorizar(nombre, detallar(nombre, argumentos), aprobar):
             return SIN_PERMISO
-        return funcion(**argumentos)
-    except (OSError, ValueError, TypeError, KeyError) as error:
+        return herramienta.funcion(**argumentos)
+    except (OSError, ValueError) as error:
         return f"error: {error}"

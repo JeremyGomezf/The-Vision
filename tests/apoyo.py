@@ -1,4 +1,6 @@
 """Lo que comparten las pruebas."""
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -25,6 +27,9 @@ class ConCarpeta(unittest.TestCase):
         parche = patch.object(config, "TRABAJO", self.carpeta)
         parche.start()
         self.addCleanup(parche.stop)
+        silencio = contextlib.redirect_stdout(io.StringIO())
+        silencio.__enter__()
+        self.addCleanup(silencio.__exit__, None, None, None)
 
     def archivo(self, contenido, nombre="p.py"):
         ruta = self.carpeta / nombre
