@@ -50,8 +50,8 @@ class Pruebas(unittest.TestCase):
             "plan", "```python\nprint(1)\n```", "falta imprimir 2", "```python\nprint(2)\n```", "APROBADO")]
         with patch("vision.ollama.chat", side_effect=respuestas):
             final = programador.crear("p.py", "imprime 2", lambda *_: True, lambda *_: None)
-        self.assertTrue(final.startswith("guardado"))
-        self.assertTrue(final.strip().endswith("2"))
+        self.assertIn("Terminó sin errores", final)
+        self.assertEqual((config.TRABAJO / "p.py").read_text(), "print(2)\n")
 
     def test_busqueda_en_documentos(self):
         def falso(textos):
