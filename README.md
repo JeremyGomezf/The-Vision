@@ -40,6 +40,14 @@ Antes de cada permiso ves el código, o qué cambia, y un aviso si parece delica
 archivos o se conecta a internet. El aviso es una ayuda, no una garantía: lee antes de responder `s`.
 Ctrl+C detiene el programa sin cerrar The Vision.
 
+## Comparar modelos
+
+    python -m evaluacion gemma4:e4b otro-modelo
+
+Pasa 20 preguntas por cada modelo (sin nombres, usa los de `vision/config.py`) y guarda aciertos,
+segundos y respuestas en `evaluacion/resultados/`. Necesita `embeddinggemma`. La nota busca palabras
+clave, así que lee las respuestas antes de decidir.
+
 ## Pruebas
 
     python -m unittest discover -s tests -v
