@@ -95,8 +95,7 @@ def _hacer(modelo, tarea):
             for nombre, contenido in tarea.archivos.items():
                 (base / nombre).parent.mkdir(exist_ok=True)
                 (base / nombre).write_text(contenido, encoding="utf-8")
-            respuesta = agente.responder(
-                modelo, tarea.pedido, [], agente.contexto([], []), aprobar, True, avisar=lambda _: None)
+            respuesta = agente.responder(modelo, tarea.pedido, [], agente.contexto([], []), aprobar, True)
             quedaron = {
                 ruta.relative_to(base).as_posix(): ruta.read_text(encoding="utf-8", errors="replace")
                 for ruta in sorted(base.rglob("*")) if ruta.is_file() and ".vision" not in ruta.parts

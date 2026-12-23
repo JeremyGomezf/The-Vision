@@ -1,10 +1,13 @@
+import contextlib
+import io
 import json
 import unittest
 from datetime import date
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from apoyo import ConCarpeta, Permisos, si
-from vision import agente, config, ollama
+from vision import agente, cli, config, ollama
+from vision.memoria import Memoria
 
 
 def llamada(nombre, **argumentos):
@@ -85,7 +88,7 @@ class Trabajar(ConCarpeta):
         self.assertEqual(final, "Cambié el puerto.")
         self.assertEqual((self.carpeta / "c.ini").read_text(), "puerto=8090\n")
         self.assertEqual(self.resultados()[1], "8080 + 10 = 8090")
-        self.assertIn("  - calcular 8080 + 10: 8080 + 10 = 8090", self.pasos)
+        self.assertIn("  - calcular 8080 + 10: 8080 + 10 = 8090\n", self.pasos)
 
     def test_empieza_sabiendo_que_archivos_hay(self):
         self.archivo("", "tareas.txt")
@@ -164,7 +167,57 @@ class Trabajar(ConCarpeta):
     def test_un_archivo_no_puede_ensuciar_la_consola(self):
         self.archivo("\x1b[2Jborrado\nmás", "a.txt")
         self.trabajar(pide(llamada("leer", archivo="a.txt")), dice("ok"))
-        self.assertEqual(self.pasos, ["  - leer a.txt: ?[2Jborrado"])
+        self.assertEqual(self.pasos, ["  - leer a.txt: ?[2Jborrado\n"])
+
+
+class EnPantalla(ConCarpeta):
+    """La consola no imprime lo que devuelve `responder`: solo se ve lo que pasa por `al_token`."""
+
+    def ver(self, *respuestas, pedido="/agente hazlo", permisos=si):
+        cola = iter(respuestas)
+
+        def chat(modelo, mensajes, esquemas=None, al_token=None):
+            mensaje = next(cola)
+            if isinstance(mensaje, BaseException):
+                raise mensaje
+            for pedazo in mensaje["content"].split("|"):
+                if pedazo:
+                    al_token(pedazo)
+            return {**mensaje, "content": mensaje["content"].replace("|", "")}
+
+        memoria = Memoria(self.carpeta / "v.db")
+        self.addCleanup(memoria.cerrar)
+        visto = io.StringIO()
+        with patch.object(ollama, "chat", side_effect=chat), contextlib.redirect_stdout(visto):
+            with patch.object(cli, "aprobar", permisos):
+                cli.turno(pedido, memoria, Mock(buscar=lambda _: []))
+        self.guardado = memoria.recientes()[-1]["content"]
+        return visto.getvalue().split("pensando...\n", 1)[1]
+
+    def test_la_respuesta_sale_una_sola_vez(self):
+        self.assertEqual(self.ver(dice("Ho|la"), pedido="hola"), "Hola\n")
+        self.assertEqual(self.guardado, "Hola")
+
+    def test_cada_paso_va_en_su_linea(self):
+        explica = {**pide(llamada("calcular", expresion="1 + 1")), "content": "Voy a |sumar"}
+        self.assertEqual(self.ver(explica, dice("Da 2.")), "Voy a sumar\n  - calcular 1 + 1: 1 + 1 = 2\nDa 2.\n")
+        self.assertEqual(self.guardado, "Da 2.")
+
+    def test_tambien_se_ve_por_que_se_detuvo(self):
+        visto = self.ver(*[pide(llamada("listar"))] * 3, dice("Nada"))
+        self.assertTrue(visto.endswith("Me detuve: estaba repitiendo lo mismo.\nNada\n"))
+        self.assertIn(agente.SIN_RESPUESTA, self.ver(dice(""), dice(""), pedido="hola"))
+        self.assertIn(agente.DETENIDO, self.ver(KeyboardInterrupt()))
+
+    def test_un_error_no_sale_pegado_a_la_respuesta(self):
+        def se_cae(modelo, mensajes, esquemas=None, al_token=None):
+            al_token("media resp")
+            raise ollama.ErrorModelo("se cayó")
+
+        visto = []
+        with patch.object(ollama, "chat", side_effect=se_cae), self.assertRaises(ollama.ErrorModelo):
+            agente.responder("m", "x", [], "s", si, al_token=visto.append)
+        self.assertEqual(visto, ["media resp", "\n"])
 
 
 if __name__ == "__main__":

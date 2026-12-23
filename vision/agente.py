@@ -115,9 +115,27 @@ def _aligerar(mensajes, limite):
 # --- Conversar con el modelo
 
 
-def _chat(modelo, mensajes, esquemas=None):
+class _Pantalla:
+    """Todo lo que ve la persona pasa por aquí: la respuesta por pedazos y cada paso en su propia línea."""
+
+    def __init__(self, al_token):
+        self.al_token = al_token
+        self.a_medias = False  # si la última línea quedó sin terminar
+
+    def mostrar(self, texto):
+        if self.al_token:
+            self.al_token(texto)
+            self.a_medias = not texto.endswith("\n")
+
+    def terminar_linea(self):
+        if self.a_medias:
+            self.mostrar("\n")
+
+
+def _chat(modelo, mensajes, pantalla, esquemas=None):
+    en_vivo = {"al_token": pantalla.mostrar} if pantalla.al_token else {}
     try:
-        return ollama.chat(modelo, mensajes, esquemas)
+        return ollama.chat(modelo, mensajes, esquemas, **en_vivo)
     except ollama.ErrorModelo as error:
         if esquemas and "does not support tools" in str(error):
             raise ollama.ErrorModelo(
@@ -127,10 +145,11 @@ def _chat(modelo, mensajes, esquemas=None):
         raise
 
 
-def _contestar(modelo, mensajes):
+def _contestar(modelo, mensajes, pantalla):
     for _ in range(2):  # a veces un modelo pequeño devuelve una respuesta vacía
-        if respuesta := (_chat(modelo, mensajes).get("content") or "").strip():
+        if respuesta := (_chat(modelo, mensajes, pantalla).get("content") or "").strip():
             return respuesta
+    pantalla.mostrar(SIN_RESPUESTA)
     return SIN_RESPUESTA
 
 
@@ -151,22 +170,25 @@ def _resumir_paso(nombre, argumentos, resultado):
     return herramientas.visible(f"  - {nombre} {str(dato)[:60]}: {resultado.splitlines()[0][:90]}").replace("\n", " ")
 
 
-def _cerrar(modelo, mensajes, motivo):
+def _cerrar(modelo, mensajes, pantalla, motivo):
+    pantalla.mostrar(f"{motivo}\n")
     pedido = "Ya no puedes usar herramientas. Di en pocas líneas qué quedó hecho y qué falta, sin inventar."
-    respuesta = _contestar(modelo, _aligerar([*mensajes, {"role": "user", "content": pedido}], _limite()))
-    return f"{motivo}\n{respuesta}"
+    mensajes = _aligerar([*mensajes, {"role": "user", "content": pedido}], _limite())
+    return f"{motivo}\n{_contestar(modelo, mensajes, pantalla)}"
 
 
-def _trabajar(modelo, mensajes, aprobar, avisar):
+def _trabajar(modelo, mensajes, aprobar, pantalla):
     esquemas = herramientas.esquemas()
     limite = _limite() - len(json.dumps(esquemas, ensure_ascii=False))
     anterior, repetidas, negados = None, 0, set()
     for _ in range(config.MAX_PASOS_AGENTE):
-        mensaje = _chat(modelo, _aligerar(mensajes, limite), esquemas)
+        mensaje = _chat(modelo, _aligerar(mensajes, limite), pantalla, esquemas)
         llamadas = mensaje.get("tool_calls") or []
         if not llamadas:
-            return (mensaje.get("content") or "").strip() or _contestar(modelo, _aligerar(mensajes, limite))
+            respuesta = (mensaje.get("content") or "").strip()
+            return respuesta or _contestar(modelo, _aligerar(mensajes, limite), pantalla)
         mensajes.append(mensaje)
+        pantalla.terminar_linea()  # a veces explica lo que va a hacer antes de pedir la herramienta
         for llamada in llamadas:
             nombre, argumentos = _leer_llamada(llamada)
             clave = nombre, json.dumps(argumentos, sort_keys=True)
@@ -176,7 +198,7 @@ def _trabajar(modelo, mensajes, aprobar, avisar):
                 resultado = herramientas.usar(nombre, argumentos, aprobar)
             if resultado == herramientas.SIN_PERMISO:
                 negados.add(clave)
-            avisar(_resumir_paso(nombre, argumentos, resultado))
+            pantalla.mostrar(_resumir_paso(nombre, argumentos, resultado) + "\n")
 
             repetidas = repetidas + 1 if (clave, resultado) == anterior else 1
             anterior = clave, resultado
@@ -187,14 +209,17 @@ def _trabajar(modelo, mensajes, aprobar, avisar):
                 respuesta["tool_call_id"] = llamada["id"]
             mensajes.append(respuesta)
         if repetidas >= MAX_REPETIDAS:
-            return _cerrar(modelo, mensajes, "Me detuve: estaba repitiendo lo mismo.")
+            return _cerrar(modelo, mensajes, pantalla, "Me detuve: estaba repitiendo lo mismo.")
         if len(negados) >= MAX_NEGADOS:
-            return _cerrar(modelo, mensajes, f"Me detuve: negaste {len(negados)} permisos.")
-    return _cerrar(modelo, mensajes, f"Me detuve al llegar a {config.MAX_PASOS_AGENTE} pasos.")
+            return _cerrar(modelo, mensajes, pantalla, f"Me detuve: negaste {len(negados)} permisos.")
+    return _cerrar(modelo, mensajes, pantalla, f"Me detuve al llegar a {config.MAX_PASOS_AGENTE} pasos.")
 
 
-def responder(modelo, pregunta, historial, sistema, aprobar, con_herramientas=False, avisar=print):
-    """`sistema` es lo que devuelve `contexto`; también acepta un texto con las reglas."""
+def responder(modelo, pregunta, historial, sistema, aprobar, con_herramientas=False, al_token=None):
+    """Devuelve la respuesta y, si recibe `al_token`, también la va mostrando apenas llega cada pedazo.
+
+    `sistema` es lo que devuelve `contexto`; también acepta un texto con las reglas.
+    """
     if isinstance(sistema, str):
         sistema = Contexto(sistema)
     reglas, datos = sistema.reglas, sistema.documentos
@@ -208,7 +233,14 @@ def responder(modelo, pregunta, historial, sistema, aprobar, con_herramientas=Fa
     final = f"{datos.strip()}\n\nMi pedido: {pregunta}" if datos else pregunta
     historial = _recortar_historial(historial, _limite() - len(reglas) - len(final))
     mensajes = [{"role": "system", "content": reglas}, *historial, {"role": "user", "content": final}]
+    pantalla = _Pantalla(al_token)
     try:
-        return _trabajar(modelo, mensajes, aprobar, avisar) if con_herramientas else _contestar(modelo, mensajes)
+        if con_herramientas:
+            return _trabajar(modelo, mensajes, aprobar, pantalla)
+        return _contestar(modelo, mensajes, pantalla)
     except KeyboardInterrupt:  # Ctrl+C detiene la respuesta, no cierra The Vision
+        pantalla.mostrar(f"\n{DETENIDO}")
         return DETENIDO
+    except ollama.ErrorModelo:
+        pantalla.terminar_linea()  # para que el error no salga pegado a media respuesta
+        raise
