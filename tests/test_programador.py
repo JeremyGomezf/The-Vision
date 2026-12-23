@@ -47,9 +47,18 @@ class Codigo(unittest.TestCase):
         respuesta = f"Instala nada:\n```\npip\n```\n{bloque('print(1)  # programa')}\nListo"
         self.assertEqual(programador.extraer_codigo(respuesta), "print(1)  # programa\n")
 
-    def test_acepta_un_bloque_sin_cerrar_o_sin_bloque(self):
-        self.assertEqual(programador.extraer_codigo("```python\nprint(1)"), "print(1)\n")
-        self.assertEqual(programador.extraer_codigo("print(1)"), "print(1)\n")
+    def test_acepta_las_formas_en_que_responden_los_modelos(self):
+        for respuesta in (
+            "print(1)", "```python\nprint(1)", "```python\nprint(1)```", "``` python\nprint(1)\n```",
+            '```python title="p.py"\nprint(1)\n```', "```python:p.py\nprint(1)\n```", "Va: ```py\nprint(1)\n```",
+            "Usa ```esto``` así:\n```python\nprint(1)\n```\nListo",
+        ):
+            with self.subTest(respuesta=respuesta):
+                self.assertEqual(programador.extraer_codigo(respuesta), "print(1)\n")
+
+    def test_no_corta_un_programa_que_escribe_markdown(self):
+        codigo = "print('```python')\nprint('```')"
+        self.assertEqual(programador.extraer_codigo(bloque(codigo)), codigo + "\n")
 
 
 class Crear(ConCarpeta):
@@ -137,10 +146,16 @@ class Crear(ConCarpeta):
             with patch.object(ollama, "chat", side_effect=respuestas):
                 self.assertIn("Lo detuviste", programador.crear("p.py", "x", Permisos(), lambda _: None))
 
+    def test_un_juego_que_sigue_abierto_no_se_corrige(self):
+        abierto = ejecucion.Ejecucion("", "se detuvo: no terminó en 300 segundos", cancelada=True)
+        respuestas = [{"content": c} for c in ("plan", "[]", bloque("print(1)"), "APROBADO")]
+        with patch.object(ejecucion, "correr", return_value=abierto), patch.object(ollama, "chat", side_effect=respuestas):
+            self.assertIn("no terminó en 300", programador.crear("p.py", "x", Permisos(), lambda _: None))
+
     def test_modifica_un_programa_que_ya_existe(self):
-        self.archivo("print('viejo')\n")
+        (self.carpeta / "p.py").write_bytes(b"print('viejo')\r\n")
         self.crear("print('nuevo')", pedido="cambia el saludo")
-        self.assertIn("print('viejo')", self.chat.call_args_list[0].args[1][-1]["content"])
+        self.assertTrue(self.chat.call_args_list[0].args[1][-1]["content"].endswith("print('viejo')\n"))
         self.assertEqual((self.carpeta / "p.py").read_text(), "print('nuevo')\n")
 
     def test_si_no_lo_logra_devuelve_el_original(self):

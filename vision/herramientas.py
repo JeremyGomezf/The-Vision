@@ -68,14 +68,15 @@ def detallar(nombre, argumentos):
             del detalle["contenido"]
             detalle["cambios"] = "\n" + visible(diferencias(antes, argumentos["contenido"]))
     elif nombre == "ejecutar_python":
-        codigo = _programa(argumentos["archivo"]).read_text(encoding="utf-8", errors="replace")
+        ruta = _programa(argumentos["archivo"])
+        codigo = ruta.read_text(encoding="utf-8", errors="replace")
         detalle["código"] = "\n" + visible(codigo)
-        detalle.update(advertencia(codigo))
+        detalle.update(advertencia(codigo, ruta.parent))
     return detalle
 
 
-def advertencia(codigo):
-    avisos = ejecucion.riesgos(codigo)
+def advertencia(codigo, carpeta):
+    avisos = ejecucion.riesgos(codigo, carpeta)
     return {"OJO, este programa": ", ".join(avisos)} if avisos else {}
 
 
