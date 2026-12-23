@@ -37,6 +37,14 @@ Si tu PC no puede con gpt-oss, usa Gemma para todo. En PowerShell:
 `trabajo` limita qué archivos tocan las herramientas, pero **no encierra** al programa que se ejecuta.
 Lee el archivo antes de responder `s`.
 
+## Comparar modelos
+
+    python -m evaluacion gemma4:e4b otro-modelo
+
+Pasa 20 preguntas por cada modelo (sin nombres, usa los de `vision/config.py`) y guarda aciertos,
+segundos y respuestas en `evaluacion/resultados/`. Necesita `embeddinggemma`. La nota busca palabras
+clave, así que lee las respuestas antes de decidir.
+
 ## Pruebas
 
     python -m unittest discover -s tests -v
