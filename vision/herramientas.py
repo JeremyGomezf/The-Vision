@@ -327,8 +327,8 @@ def _cambios(antes, despues):
     return "\n" + (visible("\n".join(lineas)) or "(ninguno)")
 
 
-def advertencia(codigo):
-    avisos = ejecucion.riesgos(codigo)
+def advertencia(codigo, carpeta):
+    avisos = ejecucion.riesgos(codigo, carpeta)
     return {"OJO, este programa": ", ".join(avisos)} if avisos else {}
 
 
@@ -355,9 +355,10 @@ def detallar(nombre, argumentos):
         except ValueError:
             detalle["cambios"] = "no se pueden mostrar: no es texto"
     elif nombre == "ejecutar_python":
-        codigo = _leer_texto(_programa(argumentos["archivo"]))[0]
+        ruta = _programa(argumentos["archivo"])
+        codigo = _leer_texto(ruta)[0]
         detalle["código"] = "\n" + visible(codigo)
-        detalle.update(advertencia(codigo))
+        detalle.update(advertencia(codigo, ruta.parent))
     return detalle
 
 

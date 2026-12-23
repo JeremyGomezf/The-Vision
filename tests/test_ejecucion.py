@@ -1,4 +1,6 @@
 import _thread
+import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -13,7 +15,7 @@ from vision import config, ejecucion
 
 class Correr(ConCarpeta):
     def correr(self, codigo, entrada=""):
-        return ejecucion.correr(self.archivo(codigo), entrada)
+        return ejecucion.correr(self.archivo(codigo), entrada, mostrar=lambda _: None)
 
     def test_recibe_datos_y_devuelve_lo_que_muestra(self):
         resultado = self.correr("print('Hola', input('¿Nombre? '), '🚀')", "Ana\n")
@@ -62,8 +64,34 @@ class Correr(ConCarpeta):
         self.assertIn("sin parar", resultado.fallo)
         self.assertLess(len(resultado.salida), 2 * ejecucion.LIMITE_CARACTERES)
 
+    def test_un_programa_que_no_lee_no_nos_deja_esperando(self):
+        inicio = time.monotonic()
+        with patch.object(ejecucion, "LIMITE_DE_PRUEBA", 1):
+            self.assertIn("no terminó", self.correr("import time; time.sleep(30)", "x" * 500_000).fallo)
+        self.assertLess(time.monotonic() - inicio, 10)
+
+    def test_un_juego_que_sigue_abierto_no_cuenta_como_dañado(self):
+        with patch.object(ejecucion, "LIMITE_EN_VIVO", 1):
+            resultado = self.correr("import time; time.sleep(30)", None)
+        self.assertIn("no terminó en 1 segundos", resultado.fallo)
+        self.assertTrue(resultado.cancelada)
+
+    def test_un_juego_puede_redibujar_mucho(self):
+        dibujo = f"print('#' * {ejecucion.LIMITE_CARACTERES // 200})"
+        resultado = self.correr(f"import time\nfor _ in range(300): {dibujo}\ntime.sleep(0.5)", None)
+        self.assertEqual(resultado.fallo, "")
+        self.assertGreater(len(resultado.salida), ejecucion.LIMITE_CARACTERES)
+
+    @unittest.skipUnless(os.name == "nt", "en los demás sistemas la consola ya lo entiende")
+    def test_un_juego_puede_limpiar_la_pantalla(self):
+        salida = self.correr("import os; print('viejo'); os.system('cls'); print('nuevo')").salida
+        with patch("os.system") as system, contextlib.redirect_stdout(io.StringIO()) as visto:
+            ejecucion.mostrar_en_consola(salida)
+        system.assert_called_once_with("cls")
+        self.assertEqual(visto.getvalue(), "nuevo\n")
+
     def test_ctrl_c_detiene_el_programa_y_no_a_vision(self):
-        reloj = threading.Timer(0.5, _thread.interrupt_main)
+        reloj = threading.Timer(1.5, _thread.interrupt_main)
         reloj.start()
         inicio = time.monotonic()
         resultado = self.correr("import time; time.sleep(30)")
@@ -101,6 +129,7 @@ class Riesgos(unittest.TestCase):
             "from urllib import request": "internet",
             "import http.client": "internet",
             "import subprocess": "otros programas",
+            "import os\nos.system('cls && del a.txt')": "otros programas",
             "import os\nos.environ['A']": "variables",
             "eval('1')": "no se ve",
         }
@@ -113,6 +142,7 @@ class Riesgos(unittest.TestCase):
             "print(input('¿Nombre? '))",
             "numeros = [1]\nnumeros.remove(1)\n'a'.replace('a', 'b')",
             "import re\nre.compile('x')",
+            "import os\nos.system('cls' if os.name == 'nt' else 'clear')\nos.system('cls')",
             "mouse = keyboard = requests = 1\nprint(mouse)",
             "print(open('datos.txt').read(), open('w'))",
             "import urllib.parse\nurllib.parse.quote('a')",
@@ -121,6 +151,28 @@ class Riesgos(unittest.TestCase):
         ):
             with self.subTest(codigo=codigo):
                 self.assertEqual(ejecucion.riesgos(codigo), [])
+
+
+class RiesgosDeLoQueImporta(ConCarpeta):
+    def test_mira_los_archivos_de_la_carpeta(self):
+        self.archivo("import limpieza", "ayuda.py")
+        self.archivo("import ayuda, shutil\nshutil.rmtree('x')", "limpieza.py")
+        self.assertEqual(
+            ejecucion.riesgos("import ayuda", self.carpeta),
+            ["borra o mueve archivos", "también ejecuta ayuda.py, limpieza.py"],
+        )
+
+    def test_mira_las_subcarpetas_y_los_que_suplantan_a_python(self):
+        self.archivo("", "juego/__init__.py")
+        self.archivo("eval('1')", "juego/mapa.py")
+        self.archivo("", "random.py")
+        avisos = ejecucion.riesgos("import random\nfrom juego.mapa import x", self.carpeta)
+        self.assertIn("no se ve", avisos[0])
+        self.assertEqual(avisos[1:], ["también ejecuta juego/__init__.py, juego/mapa.py, random.py"])
+
+    def test_no_menciona_lo_que_no_se_usa(self):
+        self.archivo("", "otro.py")
+        self.assertEqual(ejecucion.riesgos("import random\notro = 1\nprint(otro)", self.carpeta), [])
 
 
 if __name__ == "__main__":

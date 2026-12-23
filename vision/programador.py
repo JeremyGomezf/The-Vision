@@ -12,6 +12,7 @@ from . import config, ejecucion, herramientas, ollama, texto
 RONDAS = 2  # veces que el revisor puede pedir cambios antes de ejecutar
 INTENTOS = 3  # versiones que se prueban como máximo
 MAX_EJEMPLOS = 3
+BLOQUE = re.compile(r"(?:^[ \t]*```[^\n`]*|```[\w+#-]*)\n(.*?)(?:^[ \t]*```|\Z)", re.DOTALL | re.MULTILINE)
 SALIDA_PARA_CORREGIR = 2000  # caracteres del error que recibe el modelo
 
 PROGRAMAR = (
@@ -41,13 +42,12 @@ class Ejemplo:
 
 def _preguntar(rol, instruccion, pedido):
     mensajes = [{"role": "system", "content": instruccion}, {"role": "user", "content": pedido}]
-    return ollama.chat(config.MODELOS[rol], mensajes).get("content", "")
+    return (ollama.chat(config.MODELOS[rol], mensajes).get("content") or "").replace("\r\n", "\n")
 
 
 def extraer_codigo(respuesta):
     """El bloque más largo: algunos modelos añaden después otro corto con un ejemplo de uso."""
-    bloques = re.findall(r"```[\w+#-]*\n(.*?)(?:```|\Z)", respuesta, re.DOTALL)
-    return max(bloques, key=len, default=respuesta).strip() + "\n"
+    return max(BLOQUE.findall(respuesta), key=len, default=respuesta).strip().removesuffix("```").rstrip() + "\n"
 
 
 def _programar(pedido):
@@ -119,13 +119,14 @@ def _probar(archivo, codigo, ejemplos, aprobar, avisar):
     guardado = herramientas.usar("escribir", {"archivo": archivo, "contenido": codigo}, aprobar)
     if not guardado.startswith("guardado"):
         return guardado, None
+    ruta, logro = herramientas.resolver(archivo), ""
     permiso = {"archivo": archivo, "código": "el que acabas de aprobar"}
     if ejemplos:
         permiso["veces"] = f"{len(ejemplos)} con los ejemplos y una contigo"
-    if not herramientas.autorizar("ejecutar_python", {**permiso, **herramientas.advertencia(codigo)}, aprobar):
+    permiso |= herramientas.advertencia(codigo, ruta.parent)
+    if not herramientas.autorizar("ejecutar_python", permiso, aprobar):
         return f"{guardado}. No se ejecutó.", None
 
-    ruta, logro = herramientas.resolver(archivo), ""
     if ejemplos:
         error, detenido = _comprobar(ruta, ejemplos)
         if detenido:
@@ -138,7 +139,7 @@ def _probar(archivo, codigo, ejemplos, aprobar, avisar):
     avisar("ejecutando (Ctrl+C lo detiene)\n")
     resultado = ejecucion.correr(ruta)
     if resultado.cancelada or not resultado.fallo:
-        final = "Lo detuviste." if resultado.cancelada else "Terminó sin errores."
+        final = f"El programa {resultado.fallo}." if resultado.fallo else "Terminó sin errores."
         return f"\n{guardado}. {logro}{final}", None
     return None, f"El programa {resultado.fallo}.\nMostró:\n{resultado.salida[-SALIDA_PARA_CORREGIR:]}"
 
@@ -186,7 +187,7 @@ def _crear(archivo, pedido, aprobar, avisar):
     except (OSError, ValueError) as error:
         return f"error: {error}"
     if original is not None:
-        actual = original.decode("utf-8", errors="replace")
+        actual = original.decode("utf-8", errors="replace").replace("\r\n", "\n")
         if len(actual) > config.CONTEXTO:  # con unos 3 caracteres por token, ya ocupa un tercio
             return f"{archivo} es demasiado largo para este modelo. Sube VISION_CONTEXTO o divide el programa."
         avisar(f"{archivo} ya existe: voy a modificarlo")
