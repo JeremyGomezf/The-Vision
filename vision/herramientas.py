@@ -1,5 +1,7 @@
 """Lo que el agente puede hacer. Todo queda dentro de la carpeta 'trabajo'."""
 import difflib
+import os
+from pathlib import Path
 
 from . import config, ejecucion
 
@@ -9,8 +11,11 @@ SIN_PERMISO = "el usuario no dio permiso"
 def resolver(nombre):
     """Convierte el nombre que da el modelo en una ruta, solo si queda dentro de la carpeta de trabajo."""
     base = config.TRABAJO.resolve()
-    destino = (base / nombre).resolve()
-    if destino != base and base not in destino.parents:
+    # Primero sin tocar el disco: solo comprobar «\\servidor\x» ya haría que Windows se conecte a ese servidor.
+    destino = Path(os.path.abspath(base / nombre.replace("\\", "/")))
+    if destino.is_relative_to(base):
+        destino = destino.resolve()  # y ahora siguiendo los enlaces, que pueden llevar afuera
+    if not destino.is_relative_to(base):
         raise ValueError("ruta fuera de la carpeta de trabajo")
     return destino
 
