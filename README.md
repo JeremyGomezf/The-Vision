@@ -27,16 +27,18 @@ Si tu PC no puede con gpt-oss, usa Gemma para todo. En PowerShell:
 | texto normal | conversa; elige el modelo según la pregunta |
 | `/indexar` | lee la carpeta `documentos` para responder sobre ella |
 | `/agente <tarea>` | crea, lee y ejecuta archivos en `trabajo`, con tu permiso |
-| `/programar <archivo.py> <pedido>` | un modelo planifica, otro programa y otro revisa; si falla al ejecutarse, lo corrige (hasta 3 intentos) |
+| `/programar <archivo.py> <pedido>` | un modelo planifica, otro programa y otro revisa; lo prueba con ejemplos que tú apruebas y corrige lo que falle. Si el archivo ya existe, lo modifica |
 | `/recordar <dato>` | nota permanente |
 | `/olvidar` | borra historial y notas |
 
 ## Cuidado
 
-`ejecutar_python` corre código escrito por un modelo con los permisos de tu usuario. La carpeta
+`/agente` y `/programar` pueden correr código escrito por un modelo con los permisos de tu usuario. La carpeta
 `trabajo` limita qué archivos tocan las herramientas, pero **no encierra** al programa que se ejecuta.
-Verás el código antes de cada permiso: léelo antes de responder `s`. Ctrl+C detiene el programa, y se
-corta solo a los 2 minutos. «Terminó sin errores» no garantiza que haga lo que pediste.
+
+Antes de cada permiso ves el código, o qué cambia, y un aviso si parece delicado: por ejemplo, si borra
+archivos o se conecta a internet. El aviso es una ayuda, no una garantía: lee antes de responder `s`.
+Ctrl+C detiene el programa sin cerrar The Vision.
 
 ## Pruebas
 

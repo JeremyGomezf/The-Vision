@@ -1,19 +1,13 @@
 """Lo que el agente puede hacer. Todo queda dentro de la carpeta 'trabajo'."""
-import codecs
-import os
-import subprocess
-import sys
-import threading
-import time
-from dataclasses import dataclass
+import difflib
 
-from . import config
+from . import config, ejecucion
 
-LIMITE_SEGUNDOS = 120  # incluye lo que tardes en escribir si el programa te pide datos
-LIMITE_CARACTERES = 200_000  # frena un programa que imprime sin parar
+SIN_PERMISO = "el usuario no dio permiso"
 
 
-def _ruta(nombre):
+def resolver(nombre):
+    """Convierte el nombre que da el modelo en una ruta, solo si queda dentro de la carpeta de trabajo."""
     base = config.TRABAJO.resolve()
     destino = (base / nombre).resolve()
     if destino != base and base not in destino.parents:
@@ -22,86 +16,31 @@ def _ruta(nombre):
 
 
 def listar(carpeta="."):
-    return "\n".join(sorted(p.name + ("/" if p.is_dir() else "") for p in _ruta(carpeta).iterdir())) or "(vacía)"
+    return "\n".join(sorted(p.name + ("/" if p.is_dir() else "") for p in resolver(carpeta).iterdir())) or "(vacía)"
 
 
 def leer(archivo):
-    return _ruta(archivo).read_text(encoding="utf-8", errors="replace")[:6000]
+    return resolver(archivo).read_text(encoding="utf-8", errors="replace")[:6000]
 
 
 def escribir(archivo, contenido):
-    destino = _ruta(archivo)
+    destino = resolver(archivo)
     destino.parent.mkdir(parents=True, exist_ok=True)
     destino.write_text(contenido, encoding="utf-8")
     return f"guardado {archivo} ({len(contenido)} caracteres)"
 
 
-@dataclass
-class Ejecucion:
-    salida: str
-    fallo: str = ""  # vacío si terminó bien
-    cancelada: bool = False  # la detuvo la persona con Ctrl+C
+def ejecutar_python(archivo):
+    resultado = ejecucion.correr(_programa(archivo))
+    salida = resultado.salida[-4000:] or "(sin salida)"
+    return f"{salida}\n[{resultado.fallo}]" if resultado.fallo else salida
 
 
-def _mostrar(texto):
-    codificacion = sys.stdout.encoding or "utf-8"
-    print(texto.encode(codificacion, "replace").decode(codificacion), end="", flush=True)
-
-
-def correr(archivo, mostrar=_mostrar):
-    """Ejecuta un .py mostrando su salida en vivo, para que se vea si pide datos. No pide permiso."""
-    ruta = _ruta(archivo)
+def _programa(archivo):
+    ruta = resolver(archivo)
     if not ruta.is_file():
         raise ValueError(f"no existe el archivo {archivo}")
-    proceso = subprocess.Popen(
-        [sys.executable, "-u", str(ruta)],
-        cwd=config.TRABAJO, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-    )
-    trozos, total = [], 0
-
-    def leer_salida():
-        nonlocal total
-        decodificador = codecs.getincrementaldecoder("utf-8")("replace")
-        while datos := proceso.stdout.read1(4096):
-            if total > LIMITE_CARACTERES:
-                continue  # se sigue vaciando para que el programa pueda cerrarse
-            texto = decodificador.decode(datos).replace("\r\n", "\n")
-            trozos.append(texto)
-            total += len(texto)
-            mostrar(texto)
-
-    lector = threading.Thread(target=leer_salida, daemon=True)
-    lector.start()
-    fallo, cancelada = "", False
-    fin = time.monotonic() + LIMITE_SEGUNDOS
-    try:
-        while not fallo:
-            try:
-                codigo = proceso.wait(timeout=0.1)
-                fallo = f"terminó con error (código {codigo})" if codigo else ""
-                break
-            except subprocess.TimeoutExpired:
-                if total > LIMITE_CARACTERES:
-                    fallo = "se detuvo: imprimía sin parar"
-                elif time.monotonic() > fin:
-                    fallo = f"se detuvo: no terminó en {LIMITE_SEGUNDOS} segundos"
-    except KeyboardInterrupt:
-        fallo, cancelada = "lo detuvo el usuario", True
-    finally:
-        if proceso.poll() is None:
-            proceso.kill()
-            proceso.wait()
-        lector.join(timeout=2)
-        if not lector.is_alive():
-            proceso.stdout.close()
-    return Ejecucion("".join(trozos)[-4000:], fallo, cancelada)
-
-
-def ejecutar_python(archivo):
-    resultado = correr(archivo)
-    salida = resultado.salida or "(sin salida)"
-    return f"{salida}\n[{resultado.fallo}]" if resultado.fallo else salida
+    return ruta
 
 
 def visible(texto):
@@ -109,13 +48,30 @@ def visible(texto):
     return "".join(c if c.isprintable() or c in "\n\t" else "?" for c in str(texto).replace("\r\n", "\n"))
 
 
-def pedir_permiso(nombre, argumentos, aprobar):
-    """Muestra exactamente lo que va a pasar; para ejecutar, enseña también el código."""
+def diferencias(antes, despues):
+    lineas = list(difflib.unified_diff(antes.splitlines(), despues.splitlines(), lineterm="", n=2))[2:]
+    return "\n".join(lineas) or "(ninguna)"
+
+
+def detallar(nombre, argumentos):
+    """Lo que la persona ve antes de decidir: exactamente lo que va a pasar."""
     detalle = {clave: visible(valor) for clave, valor in argumentos.items()}
-    if nombre == "ejecutar_python":
-        codigo = _ruta(argumentos["archivo"]).read_text(encoding="utf-8", errors="replace")
+    if nombre == "escribir":
+        ruta = resolver(argumentos["archivo"])
+        if ruta.is_file():  # ya existe: se enseña qué cambia, no solo cómo queda
+            antes = ruta.read_text(encoding="utf-8", errors="replace")
+            del detalle["contenido"]
+            detalle["cambios"] = "\n" + visible(diferencias(antes, argumentos["contenido"]))
+    elif nombre == "ejecutar_python":
+        codigo = _programa(argumentos["archivo"]).read_text(encoding="utf-8", errors="replace")
         detalle["código"] = "\n" + visible(codigo)
-    return aprobar(nombre, detalle)
+        detalle.update(advertencia(codigo))
+    return detalle
+
+
+def advertencia(codigo):
+    avisos = ejecucion.riesgos(codigo)
+    return {"OJO, este programa": ", ".join(avisos)} if avisos else {}
 
 
 # nombre: (función, descripción, parámetros, necesita permiso)
@@ -151,8 +107,8 @@ def usar(nombre, argumentos, aprobar):
         return f"error: no existe la herramienta {nombre}"
     funcion, _, _, pide_permiso = HERRAMIENTAS[nombre]
     try:
-        if pide_permiso and not pedir_permiso(nombre, argumentos, aprobar):
-            return "el usuario no dio permiso"
+        if pide_permiso and not aprobar(nombre, detallar(nombre, argumentos)):
+            return SIN_PERMISO
         return funcion(**argumentos)
     except (OSError, ValueError, TypeError, KeyError) as error:
         return f"error: {error}"

@@ -1,136 +1,166 @@
-import contextlib
-import io
-import os
-import subprocess
-import sys
-import tempfile
-import threading
+import json
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
-from vision import config, herramientas, programador
+from apoyo import ConCarpeta, Permisos
+from vision import ejecucion, ollama, programador
+from vision.programador import Ejemplo, leer_ejemplos
+
+SUMA = [{"entrada": ["5", "3"], "debe_mostrar": ["8"]}]
+SUMA_BIEN = "print(int(input('a: ')) + int(input('b: ')))"
+SUMA_MAL = "print(int(input('a: ')) - int(input('b: ')))"
 
 
 def bloque(codigo):
-    return {"content": f"```python\n{codigo}\n```"}
+    return f"```python\n{codigo}\n```"
 
 
-class ConCarpeta(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        parche = patch.object(config, "TRABAJO", Path(tmp.name))
-        parche.start()
-        self.addCleanup(parche.stop)
-
-    def archivo(self, codigo, nombre="p.py"):
-        (config.TRABAJO / nombre).write_text(codigo, encoding="utf-8")
-        return nombre
-
-
-class Autocorreccion(ConCarpeta):
-    def crear(self, *versiones, aprobar=lambda *_: True):
-        """La primera versión pasa la revisión; las demás son correcciones."""
-        respuestas = [{"content": "plan"}, bloque(versiones[0]), {"content": "APROBADO"}]
-        respuestas += [bloque(v) for v in versiones[1:]]
-        with (
-            patch("vision.ollama.chat", side_effect=respuestas) as self.chat,
-            contextlib.redirect_stdout(io.StringIO()),
+class Ejemplos(unittest.TestCase):
+    def test_lee_lo_que_responde_un_modelo(self):
+        esperado = [Ejemplo(("5", "3"), ("8",))]
+        for respuesta in (
+            json.dumps(SUMA),
+            f"Claro:\n```json\n{json.dumps(SUMA, indent=2)}\n```\nEspero que sirva.",
+            json.dumps({"ejemplos": SUMA}),
+            '[{"entrada": [5, 3], "debe_mostrar": 8}]',
+            '[{"entrada": "5\\n3", "debe_mostrar": "8"}]',
+            f'<think>quizá [{{"entrada": ["1"], "debe_mostrar": ["9"]}}]</think>{json.dumps(SUMA)}',
         ):
-            return programador.crear("p.py", "algo", aprobar, lambda *_: None)
+            with self.subTest(respuesta=respuesta):
+                self.assertEqual(leer_ejemplos(respuesta), esperado)
+
+    def test_ignora_lo_que_no_sirve(self):
+        for respuesta in (
+            "", "[]", "No se me ocurre ninguno", "[1, 2]", '["a"]', "[" * 5000, '[{"entrada": ["1"]}]',
+            '[{"entrada": ["1"], "debe_mostrar": []}]', '[{"entrada": {"a": 1}, "debe_mostrar": ["1"]}]',
+            '[{"entrada": ["1"], "debe_mostrar": [true]}]', '[{"entrada": ["1"], "debe_mostrar": ["2"',
+        ):
+            with self.subTest(respuesta=respuesta[:40]):
+                self.assertEqual(leer_ejemplos(respuesta), [])
+
+    def test_no_mas_de_tres(self):
+        self.assertEqual(len(leer_ejemplos(json.dumps(SUMA * 5))), 3)
+
+
+class Codigo(unittest.TestCase):
+    def test_extrae_el_bloque_mas_largo(self):
+        respuesta = f"Instala nada:\n```\npip\n```\n{bloque('print(1)  # programa')}\nListo"
+        self.assertEqual(programador.extraer_codigo(respuesta), "print(1)  # programa\n")
+
+    def test_acepta_un_bloque_sin_cerrar_o_sin_bloque(self):
+        self.assertEqual(programador.extraer_codigo("```python\nprint(1)"), "print(1)\n")
+        self.assertEqual(programador.extraer_codigo("print(1)"), "print(1)\n")
+
+
+class Crear(ConCarpeta):
+    def crear(self, *versiones, ejemplos="[]", permisos=None, pedido="algo"):
+        """La primera versión pasa la revisión; las demás son correcciones. Al final «prueba» la persona."""
+        respuestas = ["plan", ejemplos if isinstance(ejemplos, str) else json.dumps(ejemplos)]
+        respuestas += [bloque(versiones[0]), "APROBADO", *(bloque(v) for v in versiones[1:])]
+        self.permisos = permisos or Permisos()
+        self.avisos = []
+        real = ejecucion.correr
+
+        def correr(ruta, entrada=None):  # sin teclado en las pruebas: escribe 5 y 3
+            return real(ruta, "5\n3\n" if entrada is None else entrada)
+
+        with (
+            patch.object(ollama, "chat", side_effect=[{"content": r} for r in respuestas]) as self.chat,
+            patch.object(ejecucion, "correr", side_effect=correr) as self.correr,
+        ):
+            return programador.crear("p.py", pedido, self.permisos, self.avisos.append)
+
+    def ultimo_pedido(self):
+        return self.chat.call_args.args[1][-1]["content"]
 
     def test_corrige_con_el_error_real(self):
         final = self.crear("print(1 / 0)", "print('ya')")
         self.assertIn("Terminó sin errores", final)
-        pedido = self.chat.call_args.args[1][-1]["content"]
-        self.assertIn("ZeroDivisionError", pedido)
-        self.assertIn("print(1 / 0)", pedido)
+        self.assertIn("ZeroDivisionError", self.ultimo_pedido())
+        self.assertIn("print(1 / 0)", self.ultimo_pedido())
+
+    def test_detecta_un_resultado_malo_aunque_no_falle(self):
+        final = self.crear(SUMA_MAL, SUMA_BIEN, ejemplos=SUMA)
+        self.assertIn("Cumplió los ejemplos (1). Terminó sin errores.", final)
+        self.assertIn("no apareció «8»", self.ultimo_pedido())
+        self.assertIn("a: b: 2", self.ultimo_pedido())
+
+    def test_los_ejemplos_llegan_al_que_programa(self):
+        self.crear(SUMA_BIEN, ejemplos=SUMA)
+        self.assertIn("si escribes «5», «3», muestra «8»", self.chat.call_args_list[2].args[1][-1]["content"])
+
+    def test_no_usa_ejemplos_que_la_persona_rechaza(self):
+        final = self.crear(SUMA_MAL, ejemplos=SUMA, permisos=Permisos(negar=["probar_con_ejemplos"]))
+        self.assertIn("Terminó sin errores", final)
+        self.assertEqual(self.correr.call_count, 1)
+
+    def test_un_menu_que_espera_mas_datos_cumple(self):
+        menu = "while True:\n    print('doble:', int(input('> ')) * 2)"
+        self.crear(menu, "x", "x", ejemplos=[{"entrada": ["4"], "debe_mostrar": ["8"]}])
+        self.assertTrue(any("Cumplió los ejemplos" in a for a in self.avisos))
 
     def test_sintaxis_mala_no_se_guarda_ni_pide_permiso(self):
-        permisos = []
-        self.crear("print(", "print(1)", aprobar=lambda n, a: permisos.append(n) or True)
-        self.assertEqual(permisos, ["escribir", "ejecutar_python"])
-        self.assertIn("SyntaxError", self.chat.call_args.args[1][-1]["content"])
+        self.crear("print(", "print(1)")
+        self.assertEqual(self.permisos.nombres, ["escribir", "ejecutar_python"])
+        self.assertIn("SyntaxError", self.ultimo_pedido())
+
+    def test_un_programa_vacio_no_cuenta_como_bueno(self):
+        self.assertIn("Terminó", self.crear("", "print(1)"))
+        self.assertIn("vacío", self.ultimo_pedido())
 
     def test_se_rinde_tras_tres_versiones(self):
-        final = self.crear("1/0", "2/0", "3/0")
-        self.assertIn("3 intentos", final)
-        self.assertEqual(self.chat.call_count, 5)
+        self.assertIn("3 intentos", self.crear("1/0", "2/0", "3/0"))
+        self.assertEqual(self.correr.call_count, 3)
 
     def test_se_detiene_si_repite_el_codigo(self):
         self.assertIn("repitió", self.crear("1/0", "1/0"))
 
-    def test_cada_version_pide_permiso_de_nuevo(self):
-        permisos = []
-        self.crear("1/0", "print(2)", aprobar=lambda n, a: permisos.append((n, a.get("contenido"))) or True)
-        self.assertEqual([n for n, _ in permisos], ["escribir", "ejecutar_python"] * 2)
-        self.assertEqual(permisos[2][1], "print(2)\n")
+    def test_cada_version_pide_permiso_y_muestra_lo_que_cambia(self):
+        self.crear("1/0", "print(2)")
+        self.assertEqual(self.permisos.nombres, ["escribir", "ejecutar_python"] * 2)
+        self.assertEqual(self.permisos.pedidos[0][1]["contenido"], "1/0\n")
+        self.assertIn("-1/0\n+print(2)", self.permisos.pedidos[2][1]["cambios"])
+
+    def test_avisa_si_el_programa_es_delicado(self):
+        self.crear("import os\nprint(os.remove)")
+        self.assertIn("borra", self.permisos.pedidos[1][1]["OJO, este programa"])
 
     def test_sin_permiso_no_ejecuta(self):
-        with patch.object(herramientas, "correr") as correr:
-            final = self.crear("print(1)", aprobar=lambda nombre, _: nombre == "escribir")
-            self.assertIn("No se ejecutó", final)
-            self.crear("print(1)", aprobar=lambda *_: False)
-        correr.assert_not_called()
+        for negar, esperado in (("ejecutar_python", "No se ejecutó"), ("escribir", "no dio permiso")):
+            with self.subTest(negar=negar):
+                self.assertIn(esperado, self.crear("print(1)", ejemplos=SUMA, permisos=Permisos(negar=[negar])))
+                self.correr.assert_not_called()
 
     def test_ctrl_c_no_intenta_corregir(self):
-        with patch.object(herramientas, "correr", return_value=herramientas.Ejecucion("", "x", True)):
-            self.assertIn("Lo detuviste", self.crear("print(1)"))
-        self.assertEqual(self.chat.call_count, 3)
+        with patch.object(ejecucion, "correr", return_value=ejecucion.Ejecucion("", "x", True)):
+            respuestas = [{"content": c} for c in ("plan", json.dumps(SUMA), bloque("print(1)"), "APROBADO")]
+            with patch.object(ollama, "chat", side_effect=respuestas):
+                self.assertIn("Lo detuviste", programador.crear("p.py", "x", Permisos(), lambda _: None))
 
+    def test_modifica_un_programa_que_ya_existe(self):
+        self.archivo("print('viejo')\n")
+        self.crear("print('nuevo')", pedido="cambia el saludo")
+        self.assertIn("print('viejo')", self.chat.call_args_list[0].args[1][-1]["content"])
+        self.assertEqual((self.carpeta / "p.py").read_text(), "print('nuevo')\n")
 
-class Ejecutar(ConCarpeta):
-    def test_se_ve_la_pregunta_antes_de_responder(self):
-        """El caso que parecía congelado: un programa que pide el nombre."""
-        self.archivo("nombre = input('¿Nombre? ')\nprint('Hola', nombre)")
-        lanzador = (
-            "import sys; from pathlib import Path; from vision import config, herramientas; "
-            "config.TRABAJO = Path(sys.argv[1]); herramientas.correr('p.py')"
-        )
-        proceso = subprocess.Popen(
-            [sys.executable, "-c", lanzador, str(config.TRABAJO)], cwd=config.RAIZ,
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-        )
-        reloj = threading.Timer(20, proceso.kill)
-        reloj.start()
-        try:
-            visto = b""
-            while not visto.endswith(b"? "):  # todavía no se ha escrito ninguna respuesta
-                letra = proceso.stdout.read(1)
-                self.assertTrue(letra, "terminó sin mostrar la pregunta")
-                visto += letra
-            resto, _ = proceso.communicate("Ana\n".encode())
-        finally:
-            reloj.cancel()
-        self.assertIn("Hola Ana", resto.decode())
+    def test_si_no_lo_logra_devuelve_el_original(self):
+        original = "print('funcionaba')\r\n".encode() + b"# \xf1"
+        (self.carpeta / "p.py").write_bytes(original)
+        self.assertIn("quedó como estaba", self.crear("1/0", "2/0", "3/0"))
+        self.assertEqual((self.carpeta / "p.py").read_bytes(), original)
 
-    def test_salida_con_tildes_y_emojis(self):
-        resultado = herramientas.correr(self.archivo("print('año 🚀')"), lambda _: None)
-        self.assertEqual((resultado.salida, resultado.fallo), ("año 🚀\n", ""))
+    def test_si_ollama_se_cae_a_medias_devuelve_el_original(self):
+        self.archivo("print('funcionaba')\n")
+        respuestas = [{"content": c} for c in ("plan", "[]", bloque("1/0"), "APROBADO")]
+        with patch.object(ollama, "chat", side_effect=[*respuestas, ollama.ErrorModelo("se cayó")]):
+            final = programador.crear("p.py", "x", Permisos(), lambda _: None)
+        self.assertIn("quedó como estaba", final)
+        self.assertIn("funcionaba", (self.carpeta / "p.py").read_text())
 
-    def test_corta_lo_que_no_termina(self):
-        with patch.object(herramientas, "LIMITE_SEGUNDOS", 1):
-            resultado = herramientas.correr(self.archivo("while True: pass"), lambda _: None)
-        self.assertIn("no terminó", resultado.fallo)
-
-    def test_corta_lo_que_imprime_sin_parar(self):
-        resultado = herramientas.correr(self.archivo("while True: print('x' * 1000)"), lambda _: None)
-        self.assertIn("sin parar", resultado.fallo)
-        self.assertLessEqual(len(resultado.salida), 4000)
-
-    def test_el_permiso_muestra_el_codigo(self):
-        vistos = []
-        self.archivo("print(1) # \x1b[2K oculto")
-        herramientas.usar("ejecutar_python", {"archivo": "p.py"}, lambda n, a: vistos.append(a))
-        self.assertIn("print(1)", vistos[0]["código"])
-        self.assertNotIn("\x1b", vistos[0]["código"])
-
-    def test_no_ejecuta_fuera_de_la_carpeta(self):
-        permisos = []
-        salida = herramientas.usar("ejecutar_python", {"archivo": "../x.py"}, lambda *a: permisos.append(a) or True)
-        self.assertIn("fuera", salida)
-        self.assertEqual(permisos, [])
+    def test_no_sale_de_la_carpeta(self):
+        with patch.object(ollama, "chat") as chat:
+            self.assertIn("fuera", programador.crear("../p.py", "x", Permisos(), lambda _: None))
+        chat.assert_not_called()
 
 
 if __name__ == "__main__":

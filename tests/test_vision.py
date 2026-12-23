@@ -47,7 +47,7 @@ class Pruebas(unittest.TestCase):
 
     def test_equipo_programador(self):
         respuestas = [{"content": t} for t in (
-            "plan", "```python\nprint(1)\n```", "falta imprimir 2", "```python\nprint(2)\n```", "APROBADO")]
+            "plan", "[]", "```python\nprint(1)\n```", "falta imprimir 2", "```python\nprint(2)\n```", "APROBADO")]
         with patch("vision.ollama.chat", side_effect=respuestas):
             final = programador.crear("p.py", "imprime 2", lambda *_: True, lambda *_: None)
         self.assertIn("Terminó sin errores", final)
