@@ -29,9 +29,15 @@ def escribir(archivo, contenido):
 
 
 def ejecutar_python(archivo):
+    ruta = _ruta(archivo)
+    comando = [sys.executable, str(ruta)]
+    if "input(" in ruta.read_text(encoding="utf-8", errors="replace"):
+        # Pide datos: usa la consola directamente. No capturar stderr, porque
+        # en una terminal Python puede escribir ahí la pregunta de input().
+        proceso = subprocess.run(comando, cwd=config.TRABAJO, timeout=300)
+        return f"programa interactivo terminado (código {proceso.returncode})"
     resultado = subprocess.run(
-        [sys.executable, str(_ruta(archivo))],
-        cwd=config.TRABAJO, capture_output=True, text=True, timeout=30,
+        comando, cwd=config.TRABAJO, capture_output=True, text=True, timeout=30
     )
     return (resultado.stdout + resultado.stderr)[-4000:] or "(sin salida)"
 
