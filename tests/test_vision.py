@@ -1,0 +1,69 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from vision import agente, config, herramientas, programador, rag, router
+from vision.memoria import Memoria
+
+
+class Pruebas(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.parche = patch.object(config, "TRABAJO", Path(self.tmp.name))
+        self.parche.start()
+
+    def tearDown(self):
+        self.parche.stop()
+        self.tmp.cleanup()
+
+    def test_router(self):
+        self.assertEqual(router.elegir("tengo un error en C# con Godot"), "codigo")
+        self.assertEqual(router.elegir("resume este cuento"), "general")
+
+    def test_memoria(self):
+        memoria = Memoria(":memory:")
+        memoria.guardar("user", "hola")
+        memoria.anotar("uso Godot")
+        self.assertEqual(memoria.recientes(), [{"role": "user", "content": "hola"}])
+        self.assertEqual(memoria.notas(), ["uso Godot"])
+
+    def test_no_sale_de_la_carpeta(self):
+        salida = herramientas.usar("leer", {"archivo": "../../secreto.txt"}, lambda *_: True)
+        self.assertIn("fuera", salida)
+
+    def test_sin_permiso_no_escribe(self):
+        herramientas.usar("escribir", {"archivo": "a.txt", "contenido": "x"}, lambda *_: False)
+        self.assertFalse((config.TRABAJO / "a.txt").exists())
+
+    def test_ciclo_del_agente(self):
+        llamada = {"function": {"name": "escribir", "arguments": {"archivo": "a.txt", "contenido": "hola"}}}
+        respuestas = [{"role": "assistant", "content": "", "tool_calls": [llamada]},
+                      {"role": "assistant", "content": "listo"}]
+        with patch("vision.ollama.chat", side_effect=respuestas):
+            final = agente.responder("m", "crea a.txt", [], "s", lambda *_: True, True)
+        self.assertEqual(final, "listo")
+        self.assertEqual((config.TRABAJO / "a.txt").read_text(), "hola")
+
+    def test_equipo_programador(self):
+        respuestas = [{"content": t} for t in (
+            "plan", "```python\nprint(1)\n```", "falta imprimir 2", "```python\nprint(2)\n```", "APROBADO")]
+        with patch("vision.ollama.chat", side_effect=respuestas):
+            final = programador.crear("p.py", "imprime 2", lambda *_: True, lambda *_: None)
+        self.assertTrue(final.startswith("guardado"))
+        self.assertTrue(final.strip().endswith("2"))
+
+    def test_busqueda_en_documentos(self):
+        def falso(textos):
+            return [[1.0, 0.0] if "gato" in t else [0.0, 1.0] for t in textos]
+
+        (config.TRABAJO / "g.txt").write_text("el gato duerme")
+        (config.TRABAJO / "p.txt").write_text("el perro ladra")
+        with patch("vision.ollama.embeddings", side_effect=falso):
+            indice = rag.Indice()
+            indice.indexar(config.TRABAJO)
+            self.assertEqual(indice.buscar("gato")[0][0], "g.txt")
+
+
+if __name__ == "__main__":
+    unittest.main()

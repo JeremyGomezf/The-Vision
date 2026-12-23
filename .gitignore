@@ -1,0 +1,6 @@
+vision.db
+documentos/*
+trabajo/*
+!documentos/.gitkeep
+!trabajo/.gitkeep
+__pycache__/

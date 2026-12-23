@@ -1,0 +1,17 @@
+import os
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent
+OLLAMA = os.environ.get("VISION_OLLAMA", "http://localhost:11434")
+MODELOS = {
+    "general": os.environ.get("VISION_GENERAL", "gemma4:e4b"),
+    "codigo": os.environ.get("VISION_CODIGO", "gpt-oss:20b"),
+    "revisor": os.environ.get("VISION_REVISOR", "gemma4:e4b"),
+    "embeddings": os.environ.get("VISION_EMBED", "embeddinggemma"),
+}
+CONTEXTO = int(os.environ.get("VISION_CONTEXTO", "8192"))  # tokens; súbelo si tu PC aguanta
+TURNOS_EN_MEMORIA = 12
+MAX_PASOS_AGENTE = 6
+DOCUMENTOS = RAIZ / "documentos"  # lo que la IA puede leer como referencia
+TRABAJO = RAIZ / "trabajo"  # única carpeta donde el agente toca archivos
+BASE_DATOS = RAIZ / "vision.db"
