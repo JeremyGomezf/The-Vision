@@ -37,8 +37,8 @@ Si tu PC no puede con gpt-oss, usa Gemma para todo. En PowerShell:
 `trabajo` limita qué archivos tocan las herramientas, pero **no encierra** al programa que se ejecuta.
 
 Antes de cada permiso ves el código, o qué cambia, y un aviso si parece delicado: por ejemplo, si borra
-archivos o se conecta a internet. El aviso es una ayuda, no una garantía: lee antes de responder `s`.
-Ctrl+C detiene el programa sin cerrar The Vision.
+archivos o se conecta a internet. El aviso también mira los archivos de la carpeta que el programa importa, pero
+es una ayuda, no una garantía: lee antes de responder `s`. Ctrl+C detiene el programa sin cerrar The Vision.
 
 ## Si el agente se equivoca
 

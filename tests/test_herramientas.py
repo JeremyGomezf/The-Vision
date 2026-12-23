@@ -151,7 +151,7 @@ class Cambiar(ConHerramientas):
                 resultado = self.usar("reemplazar", permisos, archivo="a.txt", antes=antes, despues="color = rojo")
                 self.assertIn(esperado, resultado)
         self.assertIn("ya existe", self.usar("mover", permisos, origen="a.txt", destino="a.txt"))
-        self.assertIn("no hay respaldos", self.usar("restaurar", permisos, archivo="a.txt"))
+        self.assertIn("no hay una versión anterior", self.usar("restaurar", permisos, archivo="a.txt"))
         self.assertIn("faltan datos: contenido", self.usar("escribir", permisos, archivo="a.txt"))
         self.assertEqual(permisos.pedidos, [])
 
@@ -166,6 +166,26 @@ class Cambiar(ConHerramientas):
         self.assertEqual(self.usar("listar"), "(vacía)")
         self.usar("restaurar", archivo="a.txt")
         self.assertEqual(self.leido("a.txt"), "dos")
+
+    def test_si_esta_abierto_en_otro_programa_no_se_pierde_nada(self):
+        self.usar("escribir", archivo="a.txt", contenido="uno")
+        self.usar("escribir", archivo="a.txt", contenido="dos")
+        with patch("pathlib.Path.write_bytes", side_effect=PermissionError("en uso")):
+            for _ in range(25):  # más veces que respaldos se guardan: un modelo puede insistir
+                self.assertIn("en uso", self.usar("escribir", archivo="a.txt", contenido="tres"))
+                self.assertIn("en uso", self.usar("restaurar", archivo="a.txt"))
+        self.assertEqual(self.leido("a.txt"), "dos")
+        self.usar("restaurar", archivo="a.txt")
+        self.assertEqual(self.leido("a.txt"), "uno")
+
+    def test_lo_que_no_se_puede_guardar_no_vacia_el_archivo(self):
+        self.archivo("importante", "a.txt")
+        self.assertTrue(self.usar("escribir", archivo="a.txt", contenido="medio emoji \ud83d").startswith("error"))
+        self.assertEqual(self.leido("a.txt"), "importante")
+
+    def test_los_saltos_de_windows_no_se_duplican(self):
+        self.usar("escribir", archivo="a.txt", contenido="a\r\nb\n")
+        self.assertEqual((self.carpeta / "a.txt").read_bytes(), f"a{os.linesep}b{os.linesep}".encode())
 
     def test_guarda_los_ultimos_respaldos(self):
         for i in range(30):

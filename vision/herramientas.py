@@ -80,7 +80,7 @@ def _archivo(nombre):
     raise ValueError(f"no existe el archivo {nombre}" + (f"; ¿quisiste decir {parecidos[0]}?" if parecidos else ""))
 
 
-def _leer_texto(ruta):
+def leer_texto(ruta):
     """Devuelve (texto, codificación, salto de línea), para poder guardarlo después igual que estaba."""
     datos = ruta.read_bytes()
     if b"\0" in datos[:8192]:
@@ -105,7 +105,7 @@ def listar(carpeta="."):
 
 
 def leer(archivo, desde="1"):
-    lineas = _leer_texto(_archivo(archivo))[0].splitlines(keepends=True)
+    lineas = leer_texto(_archivo(archivo))[0].splitlines(keepends=True)
     try:
         inicio = max(int(float(desde)), 1) - 1
     except (ValueError, OverflowError):
@@ -131,7 +131,7 @@ def buscar(texto, carpeta="."):
         if not ruta.is_file() or ruta.stat().st_size > MAX_BUSQUEDA:
             continue
         try:
-            lineas = _leer_texto(ruta)[0].splitlines()
+            lineas = leer_texto(ruta)[0].splitlines()
         except ValueError:
             continue  # una imagen, por ejemplo
         for numero, linea in enumerate(lineas, 1):
@@ -154,6 +154,8 @@ def _respaldar(ruta):
     if not ruta.is_file():
         return
     carpeta, copias = _respaldos(ruta)
+    if copias and copias[-1].read_bytes() == ruta.read_bytes():
+        return  # ya está guardado: pasa cuando el cambio anterior no se pudo hacer
     numero = int(copias[-1].name.split("-")[0]) + 1 if copias else 1
     carpeta.mkdir(parents=True, exist_ok=True)
     shutil.copy2(ruta, carpeta / f"{numero:06d}-{datetime.now():%Y-%m-%d-%H%M%S}")
@@ -162,27 +164,31 @@ def _respaldar(ruta):
 
 
 def _ultimo_respaldo(archivo):
+    """Devuelve (ruta, copia más reciente que sea distinta de lo que hay ahora)."""
     ruta = resolver(archivo)
-    copias = _respaldos(ruta)[1]
-    if not copias:
-        raise ValueError(f"no hay respaldos de {archivo}")
-    return ruta, copias[-1]
+    actual = ruta.read_bytes() if ruta.is_file() else None
+    for copia in reversed(_respaldos(ruta)[1]):
+        if copia.read_bytes() != actual:
+            return ruta, copia
+    raise ValueError(f"no hay una versión anterior de {archivo}")
 
 
 def escribir(archivo, contenido):
     destino = resolver(archivo)
     if destino.is_dir():
         raise ValueError(f"{archivo} es una carpeta")
+    # Se convierte antes de abrir el archivo: si algo no se puede guardar, el original no queda vacío.
+    datos = contenido.replace("\r\n", "\n").replace("\n", os.linesep).encode()
     _respaldar(destino)
     destino.parent.mkdir(parents=True, exist_ok=True)
-    destino.write_text(contenido, encoding="utf-8")
+    destino.write_bytes(datos)
     return f"guardado {archivo} ({len(contenido)} caracteres)"
 
 
 def _reemplazo(archivo, antes, despues):
     """Calcula el cambio sin guardarlo: si no se puede hacer, no se molesta a la persona pidiendo permiso."""
     ruta = _archivo(archivo)
-    texto, codificacion, salto = _leer_texto(ruta)
+    texto, codificacion, salto = leer_texto(ruta)
     antes, despues = antes.replace("\r\n", "\n"), despues.replace("\r\n", "\n")
     veces = texto.count(antes) if antes else 0
     if veces > 1:
@@ -236,9 +242,9 @@ def restaurar(archivo):
     ruta, respaldo = _ultimo_respaldo(archivo)
     datos = respaldo.read_bytes()
     _respaldar(ruta)  # restaurar también se puede deshacer
-    respaldo.unlink()
     ruta.parent.mkdir(parents=True, exist_ok=True)
     ruta.write_bytes(datos)
+    respaldo.unlink(missing_ok=True)  # al final: si el archivo está abierto en otro programa, la copia no se pierde
     return f"restaurado {archivo}"
 
 
@@ -339,7 +345,7 @@ def detallar(nombre, argumentos):
         ruta = resolver(argumentos["archivo"])
         if ruta.is_file():  # ya existe: se enseña qué cambia, no solo cómo queda
             del detalle["contenido"]
-            detalle["cambios"] = _cambios(_leer_texto(ruta)[0], argumentos["contenido"])
+            detalle["cambios"] = _cambios(leer_texto(ruta)[0], argumentos["contenido"])
     elif nombre == "reemplazar":
         _, antes, despues, *_ = _reemplazo(**argumentos)
         detalle = {"archivo": detalle["archivo"], "cambios": _cambios(antes, despues)}
@@ -351,12 +357,12 @@ def detallar(nombre, argumentos):
     elif nombre == "restaurar":
         ruta, respaldo = _ultimo_respaldo(argumentos["archivo"])
         try:
-            detalle["cambios"] = _cambios(_leer_texto(ruta)[0] if ruta.is_file() else "", _leer_texto(respaldo)[0])
+            detalle["cambios"] = _cambios(leer_texto(ruta)[0] if ruta.is_file() else "", leer_texto(respaldo)[0])
         except ValueError:
             detalle["cambios"] = "no se pueden mostrar: no es texto"
     elif nombre == "ejecutar_python":
         ruta = _programa(argumentos["archivo"])
-        codigo = _leer_texto(ruta)[0]
+        codigo = leer_texto(ruta)[0]
         detalle["código"] = "\n" + visible(codigo)
         detalle.update(advertencia(codigo, ruta.parent))
     return detalle

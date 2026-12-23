@@ -184,10 +184,10 @@ def _crear(archivo, pedido, aprobar, avisar):
     try:
         ruta = herramientas.resolver(archivo)
         original = ruta.read_bytes() if ruta.is_file() else None
+        actual = herramientas.leer_texto(ruta)[0] if original is not None else ""
     except (OSError, ValueError) as error:
         return f"error: {error}"
     if original is not None:
-        actual = original.decode("utf-8", errors="replace").replace("\r\n", "\n")
         if len(actual) > config.CONTEXTO:  # con unos 3 caracteres por token, ya ocupa un tercio
             return f"{archivo} es demasiado largo para este modelo. Sube VISION_CONTEXTO o divide el programa."
         avisar(f"{archivo} ya existe: voy a modificarlo")

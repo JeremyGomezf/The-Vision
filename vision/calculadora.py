@@ -14,6 +14,8 @@ FUNCIONES = {
 }
 CONSTANTES = {"pi": math.pi, "e": math.e}
 SIGNOS = str.maketrans({"×": "*", "·": "*", "÷": "/", "−": "-", "^": "**"})
+PORCENTAJE = re.compile(r"(\d+(?:\.\d+)?)\s*%(?!\s*[\w(.])")  # «25%», pero no «10 % 3»
+PORCENTAJE_AMBIGUO = re.compile(r"(?<![\d.])(?!1\s*[+-])[\d.]+\)?\s*[+-]\s*" + PORCENTAJE.pattern)
 MAX_LARGO = 300
 MAX_BITS = 10_000  # unas 3000 cifras
 
@@ -49,14 +51,16 @@ def _evaluar(nodo):
 def calcular(expresion):
     expresion = expresion.strip().rstrip("= ")
     cuenta = re.sub(r"%\s*de\b", "/100*", expresion.translate(SIGNOS))  # «25% de 40»
-    cuenta = re.sub(r"(\d+(?:\.\d+)?)\s*%(?!\s*[\w(.])", r"(\1/100)", cuenta)  # «25%», pero no «10 % 3»
     if len(cuenta) > MAX_LARGO:
         raise ValueError("la cuenta es demasiado larga")
+    if ambiguo := PORCENTAJE_AMBIGUO.search(cuenta):  # ¿200 + 10% es 220 o 200.1?
+        raise ValueError(f"no queda claro de qué es el {ambiguo[1]}%; escríbelo así: 200 + 10% de 200")
+    cuenta = PORCENTAJE.sub(r"(\1/100)", cuenta)
     try:
         valor = _evaluar(ast.parse(cuenta, mode="eval").body)
         if isinstance(valor, complex):
             raise ValueError("no tiene un resultado real")
-        if isinstance(valor, int) and valor.bit_length() > MAX_BITS or math.isinf(valor):
+        if valor.bit_length() > MAX_BITS if isinstance(valor, int) else math.isinf(valor):
             raise OverflowError
     except ZeroDivisionError:
         raise ValueError("no se puede dividir entre cero") from None

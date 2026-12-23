@@ -153,9 +153,9 @@ class Crear(ConCarpeta):
             self.assertIn("no terminó en 300", programador.crear("p.py", "x", Permisos(), lambda _: None))
 
     def test_modifica_un_programa_que_ya_existe(self):
-        (self.carpeta / "p.py").write_bytes(b"print('viejo')\r\n")
+        (self.carpeta / "p.py").write_bytes("print('año')\r\n".encode("cp1252"))
         self.crear("print('nuevo')", pedido="cambia el saludo")
-        self.assertTrue(self.chat.call_args_list[0].args[1][-1]["content"].endswith("print('viejo')\n"))
+        self.assertTrue(self.chat.call_args_list[0].args[1][-1]["content"].endswith("print('año')\n"))
         self.assertEqual((self.carpeta / "p.py").read_text(), "print('nuevo')\n")
 
     def test_si_no_lo_logra_devuelve_el_original(self):

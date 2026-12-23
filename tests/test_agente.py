@@ -92,6 +92,10 @@ class Trabajar(ConCarpeta):
         self.trabajar(dice("ok"))
         self.assertIn("tareas.txt", self.chat.call_args.args[1][-1]["content"])
 
+    def test_si_borraron_la_carpeta_sigue_funcionando(self):
+        with patch.object(config, "TRABAJO", self.carpeta / "borrada"):
+            self.assertEqual(self.trabajar(dice("No hay archivos.")), "No hay archivos.")
+
     def test_entiende_argumentos_mal_formados(self):
         texto = {"function": {"name": "escribir", "arguments": json.dumps({"archivo": "a.txt", "contenido": "x"})}}
         rotos = ({"function": {"name": "leer", "arguments": "{mal"}}, {"function": None}, {})

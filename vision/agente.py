@@ -200,7 +200,7 @@ def responder(modelo, pregunta, historial, sistema, aprobar, con_herramientas=Fa
     reglas, datos = sistema.reglas, sistema.documentos
     if con_herramientas:
         reglas += f"\n\n{SISTEMA_AGENTE}"
-        archivos = herramientas.listar().splitlines()
+        archivos = herramientas.usar("listar", {}, aprobar).splitlines()
         if len(archivos) > MAX_ARCHIVOS:
             archivos[MAX_ARCHIVOS:] = ["[hay más: usa listar]"]
         datos += "\n\nArchivos en la carpeta de trabajo:\n" + "\n".join(archivos)
