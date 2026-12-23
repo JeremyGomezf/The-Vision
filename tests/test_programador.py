@@ -157,6 +157,10 @@ class Crear(ConCarpeta):
         self.assertIn("quedó como estaba", final)
         self.assertIn("funcionaba", (self.carpeta / "p.py").read_text())
 
+    def test_ctrl_c_en_cualquier_momento_no_cierra_vision(self):
+        with patch.object(ollama, "chat", side_effect=KeyboardInterrupt):
+            self.assertEqual(programador.crear("p.py", "x", Permisos(), lambda _: None), "Lo detuviste.")
+
     def test_no_sale_de_la_carpeta(self):
         with patch.object(ollama, "chat") as chat:
             self.assertIn("fuera", programador.crear("../p.py", "x", Permisos(), lambda _: None))

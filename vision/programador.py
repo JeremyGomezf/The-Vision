@@ -174,6 +174,13 @@ def _pedir_ejemplos(base, aprobar, avisar):
 def crear(archivo, pedido, aprobar, avisar=print):
     """Crea el programa, o lo modifica si ya existe."""
     try:
+        return _crear(archivo, pedido, aprobar, avisar)
+    except KeyboardInterrupt:
+        return "Lo detuviste."
+
+
+def _crear(archivo, pedido, aprobar, avisar):
+    try:
         ruta = herramientas.resolver(archivo)
         original = ruta.read_bytes() if ruta.is_file() else None
     except (OSError, ValueError) as error:
@@ -205,7 +212,7 @@ def crear(archivo, pedido, aprobar, avisar=print):
             "Revisa el código contra el pedido. Si no hay errores responde solo APROBADO. Si hay, lístalos.",
             f"{base}\n\nCódigo:\n{codigo}",
         )
-        if critica.strip().upper().startswith("APROBADO"):
+        if re.match(r"\W*APROBADO", critica, re.IGNORECASE):  # también «**Aprobado**»
             break
         avisar("el revisor encontró problemas, corrigiendo")
         codigo = _programar(f"{base}\n\nCódigo actual:\n{codigo}\nCorrige esto:\n{critica}")

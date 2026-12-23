@@ -74,6 +74,8 @@ def evaluar(modelo, preguntas, fragmentos, avisar=print):
         inicio = time.perf_counter()
         respuesta = agente.responder(modelo, pregunta["pregunta"], [], sistema, negar)
         segundos = time.perf_counter() - inicio
+        if respuesta == agente.DETENIDO:
+            raise KeyboardInterrupt
         fallo = calificar(pregunta, respuesta)
         avisar(f"  {numero}/{len(preguntas)} {pregunta['id']}: {fallo or 'bien'} ({segundos:.1f} s)")
         resultados.append({"pregunta": pregunta, "respuesta": respuesta, "segundos": segundos, "fallo": fallo})
@@ -127,6 +129,9 @@ def main(argumentos=None):
             por_modelo[modelo] = evaluar(modelo, preguntas, fragmentos) + tareas.evaluar(modelo)
         except ollama.ErrorModelo as error:
             print(f"  No se pudo evaluar, queda fuera del informe: {error}")
+        except KeyboardInterrupt:
+            print("\nDetenido: el informe solo incluye los modelos que terminaron.")
+            break
     if not por_modelo:
         return 1
 

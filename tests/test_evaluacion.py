@@ -166,6 +166,25 @@ class Ejecucion(unittest.TestCase):
         self.assertIn("no descargado", salida)
         self.assertIn("| presente | 1/28 |", informes[0].read_text(encoding="utf-8"))
 
+    def test_ctrl_c_detiene_todo_y_guarda_lo_terminado(self):
+        for tope in (30, 50):  # en las preguntas del segundo modelo, y en sus tareas
+            with self.subTest(tope=tope):
+                llamadas = []
+
+                def chat(modelo, *_):
+                    llamadas.append(modelo)
+                    if len(llamadas) > tope:
+                        raise KeyboardInterrupt
+                    return {"content": "Canberra"}
+
+                codigo, salida, informes = self.correr(chat, ["uno", "dos", "tres"])
+                self.assertEqual(codigo, 1)
+                self.assertEqual(len(llamadas), tope + 1)
+                self.assertIn("Detenido", salida)
+                texto = informes[-1].read_text(encoding="utf-8")
+                self.assertIn("| uno |", texto)
+                self.assertNotIn("| dos |", texto)
+
     def test_sin_ollama_explica_y_no_guarda(self):
         def caido(_):
             raise ollama.ErrorModelo("No pude conectar")

@@ -24,6 +24,7 @@ MAX_REPETIDAS = 3  # veces seguidas que se le acepta la misma llamada con el mis
 MAX_NEGADOS = 3  # permisos negados antes de dejar de preguntar
 MAX_ARCHIVOS = 40  # nombres que se le adelantan al modelo; el resto los pide con «listar»
 RECORTADO = "[resultado antiguo: usa otra vez la herramienta si lo necesitas]"
+DETENIDO = "Lo detuviste."
 SIN_RESPUESTA = "El modelo no devolvió ninguna respuesta. Intenta de nuevo o prueba con otro modelo."
 
 
@@ -169,8 +170,8 @@ def _trabajar(modelo, mensajes, aprobar, avisar):
         for llamada in llamadas:
             nombre, argumentos = _leer_llamada(llamada)
             clave = nombre, json.dumps(argumentos, sort_keys=True)
-            if clave in negados:
-                resultado = f"{herramientas.SIN_PERMISO}: ya respondió que no a esto mismo"
+            if clave in negados or len(negados) >= MAX_NEGADOS:  # sin volver a preguntar
+                resultado = f"{herramientas.SIN_PERMISO}: ya respondió que no"
             else:
                 resultado = herramientas.usar(nombre, argumentos, aprobar)
             if resultado == herramientas.SIN_PERMISO:
@@ -181,7 +182,10 @@ def _trabajar(modelo, mensajes, aprobar, avisar):
             anterior = clave, resultado
             if repetidas > 1:
                 resultado += "\n[Ya hiciste esto y dio lo mismo: prueba otra cosa o termina.]"
-            mensajes.append({"role": "tool", "tool_name": nombre, "content": resultado})
+            respuesta = {"role": "tool", "tool_name": nombre, "content": resultado}
+            if llamada.get("id"):  # para que no confunda los resultados si pidió varias cosas a la vez
+                respuesta["tool_call_id"] = llamada["id"]
+            mensajes.append(respuesta)
         if repetidas >= MAX_REPETIDAS:
             return _cerrar(modelo, mensajes, "Me detuve: estaba repitiendo lo mismo.")
         if len(negados) >= MAX_NEGADOS:
@@ -204,9 +208,7 @@ def responder(modelo, pregunta, historial, sistema, aprobar, con_herramientas=Fa
     final = f"{datos.strip()}\n\nMi pedido: {pregunta}" if datos else pregunta
     historial = _recortar_historial(historial, _limite() - len(reglas) - len(final))
     mensajes = [{"role": "system", "content": reglas}, *historial, {"role": "user", "content": final}]
-    if not con_herramientas:
-        return _contestar(modelo, mensajes)
     try:
-        return _trabajar(modelo, mensajes, aprobar, avisar)
-    except KeyboardInterrupt:
-        return "Lo detuviste."
+        return _trabajar(modelo, mensajes, aprobar, avisar) if con_herramientas else _contestar(modelo, mensajes)
+    except KeyboardInterrupt:  # Ctrl+C detiene la respuesta, no cierra The Vision
+        return DETENIDO

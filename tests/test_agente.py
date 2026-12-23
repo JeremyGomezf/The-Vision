@@ -111,6 +111,11 @@ class Trabajar(ConCarpeta):
         self.assertIn("negaste 3 permisos", final)
         self.assertIsNone(self.chat.call_args.args[2])
 
+    def test_no_pregunta_diez_veces_si_lo_pide_todo_junto(self):
+        diez = pide(*(llamada("escribir", archivo=f"{i}.txt", contenido="x") for i in range(10)))
+        self.assertIn("negaste 3", self.trabajar(diez, dice("Nada"), permisos=Permisos(negar=["escribir"])))
+        self.assertEqual(len(self.permisos.pedidos), 3)
+
     def test_se_detiene_si_repite_lo_mismo(self):
         final = self.trabajar(*[pide(llamada("listar"))] * 3, dice("La carpeta está vacía"))
         self.assertIn("repitiendo", final)
@@ -142,8 +147,15 @@ class Trabajar(ConCarpeta):
         with self.assertRaisesRegex(ollama.ErrorModelo, "no sabe usar herramientas"):
             self.trabajar(error)
 
-    def test_ctrl_c_detiene_al_agente_y_no_a_vision(self):
-        self.assertEqual(self.trabajar(KeyboardInterrupt), "Lo detuviste.")
+    def test_ctrl_c_detiene_la_respuesta_y_no_a_vision(self):
+        self.assertEqual(self.trabajar(KeyboardInterrupt), agente.DETENIDO)
+        with patch.object(ollama, "chat", side_effect=KeyboardInterrupt):
+            self.assertEqual(agente.responder("m", "hola", [], "s", si), agente.DETENIDO)
+
+    def test_cada_resultado_dice_a_que_llamada_responde(self):
+        self.trabajar(pide({**llamada("listar"), "id": "a1"}, llamada("calcular", expresion="1 + 1")), dice("ok"))
+        herramientas = [m for m in self.chat.call_args.args[1] if m["role"] == "tool"]
+        self.assertEqual([m.get("tool_call_id") for m in herramientas], ["a1", None])
 
     def test_un_archivo_no_puede_ensuciar_la_consola(self):
         self.archivo("\x1b[2Jborrado\nmás", "a.txt")

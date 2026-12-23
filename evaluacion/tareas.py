@@ -103,6 +103,8 @@ def _hacer(modelo, tarea):
             }
         finally:
             config.TRABAJO = original
+    if respuesta == agente.DETENIDO:
+        raise KeyboardInterrupt
     return respuesta, quedaron
 
 
