@@ -1,6 +1,9 @@
 # Arquitectura
 
-consola (`cli.py`) -> selector (`router.py`) -> agente (`agente.py`) -> modelo local (`ollama.py`)
+consola (`cli.py`) o ventana (`app.py`) -> selector (`router.py`) -> agente (`agente.py`) -> modelo local (`ollama.py`)
+
+La ventana es una página que sirve `app.py` y que se abre con Edge o Chrome, sin barra de direcciones. Lo que dices
+entra por `oido.py`, y cada frase de la respuesta sale por `voz.py` sin esperar a que termine de escribirse.
 
 documentos -> `lector.py` (texto por páginas) -> `rag.py` (trozos y vectores en `vision.db`) -> agente
 
@@ -8,6 +11,8 @@ Para una pregunta se buscan los trozos que más se parecen. Para un resumen o un
 entero: si no cabe de una vez, toma apuntes por partes y trabaja con ellos. Si el documento es un Excel, los trozos no
 alcanzan para «¿quién vendió más?»: `tablas.py` pasa las hojas a una base que solo vive en la memoria, el modelo escribe
 la consulta y la cuenta la hace SQLite.
+
+Las fotos no pasan por ahí: la página las prepara (`web/fotos.js`) y van con la pregunta, directo al modelo que conversa.
 
 | Archivo | Responsabilidad | Dueño |
 | --- | --- | --- |
@@ -21,6 +26,8 @@ la consulta y la cuenta la hace SQLite.
 | certeza.py | comprobar si el modelo de verdad sabe una fecha o un nombre, o se lo está inventando | Donovan |
 | formulas.py | pasar las fórmulas de LaTeX a símbolos normales, incluso mientras llega la respuesta | Donovan |
 | agente.py, herramientas.py, programador.py, tests/ | acciones, equipo de modelos, pruebas | Donovan |
+| app.py, web/, motor.py | ventana: servidor, página con el orbe, y preparar Ollama, sus modelos y la memoria que ocupan | Donovan |
+| voz.py, oido.py | hablar con las voces de Windows; entender lo que dices con un modelo de Ollama | Donovan |
 | computadora.py | abrir programas y páginas, manejar el sonido y el brillo, la hora aquí y en otras ciudades, y cómo está la PC | Donovan |
 | evaluacion/ | preguntas y tareas para comparar modelos; usa `agente.py` y `rag.py` tal como el programa | Donovan |
 
@@ -34,10 +41,13 @@ código y no depende de que el modelo obedezca:
   marcado. Aun así, alguno puede colar una frase en un resumen; lo que no puede es hacer algo sin permiso.
 - Después de leer algo así o de mirar una imagen, cada acción que necesita permiso la revisa antes una segunda opinión
   que no lo vio (`agente._lo_pidio`). Frena casi todo, no todo: la última palabra es el permiso.
-- `herramientas.resolver` es la única puerta a los archivos: nada sale de `trabajo`.
+- `herramientas.resolver` es la única puerta a los archivos: nada sale de `trabajo`. A `documentos` solo entra lo que la
+  persona suelta en la ventana (`rag.agregar`) y las guías que acepta guardar.
 - Todo lo que cambia algo pasa por `herramientas.autorizar`, que muestra qué va a pasar y anota la respuesta.
 - `computadora.abrir` solo abre programas instalados, las carpetas personales o una página `https`. Nunca ejecuta una
   orden escrita por el modelo: las de PowerShell están escritas en el código.
+- La ventana escucha solo en 127.0.0.1 y cada pedido lleva una clave que cambia en cada arranque: ni otra PC de la red
+  ni otra página abierta en el navegador pueden darle órdenes. Su navegador no puede conectarse a internet.
 - Un programa ejecutado **sí** puede salir de `trabajo`: lo único que lo frena es que leas el código antes de aprobar.
 
 Actualiza este archivo en el mismo pull request que cambie la estructura.

@@ -7,6 +7,10 @@ Una línea por decisión: fecha, qué se decidió y por qué.
 - 2026-12-23: los documentos van con la pregunta y no con las reglas del sistema, para que un archivo no pueda darle órdenes al modelo.
 - 2026-12-23: un programa se da por bueno cuando cumple ejemplos que la persona aprobó, no cuando otro modelo dice que está bien.
 - 2026-12-23: el agente guarda una copia antes de cambiar o borrar, para que equivocarse no cueste nada.
+- 2026-12-23: la ventana es una página local que se abre con Edge, para no instalar nada más.
+- 2026-12-23: habla con las voces de Windows y oye con Gemma, por Ollama, para tener voz sin agregar librerías.
+- 2026-12-23: un solo modelo para conversar, oír y revisar: cambiar de modelo obliga a cargarlo otra vez, y tarda.
+- 2026-12-23: los permisos se dan con un clic y nunca con la voz, para que una tele encendida no apruebe nada.
 - 2026-12-23: después de leer un archivo, cada acción la revisa una segunda opinión que no lo vio, porque el modelo obedecía órdenes escondidas en el texto.
 - 2026-12-24: el índice de documentos va en SQLite y se busca comparándolos todos en Python, sin una base de vectores: con 10 000 trozos tarda medio segundo.
 - 2026-12-24: los PDF se leen con el lector que ya trae Windows, para no agregar una librería. En otros sistemas no se leen.
@@ -22,23 +26,32 @@ Una línea por decisión: fecha, qué se decidió y por qué.
 - 2026-12-24: si un programa depende del azar no se le buscan ejemplos: para cumplir «si escribes piedra, pierdes», el modelo dañaba el juego.
 - 2026-12-24: «agrégale café» habla del último archivo que se nombró, y el programa se lo da ya leído: buscándolo solo, el modelo intentó cambiar un PDF.
 - 2026-12-24: cada programa que se ejecuta va en un grupo de Windows y se cierra con todo lo que abrió. Con «taskkill» alguno quedaba corriendo solo.
+- 2026-12-24: las imágenes van con la pregunta y no se guardan en el disco. Pueden traer órdenes escritas, así que se tratan como un documento ajeno.
+- 2026-12-24: el modelo reduce cada imagen a unos 645 000 píxeles. Una captura va entera y además ampliada en cuatro franjas: de 40 preguntas sobre letra pequeña acertó 32 en vez de 23.
 - 2026-12-25: sin «Pensar», la temperatura baja de 1 a 0.4: en 128 pedidos de todos los días falló 2 en vez de 7. Más baja, contaba siempre el mismo chiste.
 - 2026-12-25: las cuentas sobre un Excel las hace SQLite con una consulta que escribe el modelo. Viendo solo trozos de la tabla, acertaba 16 de 24 preguntas.
+- 2026-12-25: Ollama guarda en la memoria hasta 8 GB de conversaciones pasadas. Se le pone un límite de 1 GB y, si aun así la PC se queda sin memoria, la ventana carga el modelo otra vez en una pausa de la conversación, porque desde un disco externo tarda medio minuto.
 - 2026-12-25: «dame una receta» o «dame tres ideas» lo entendía como buscarlas: «como soy una IA, no tengo recetas». De 48 pedidos así salían bien 11. Ahora las reglas y el comienzo de la conversación dicen que eso lo escribe él, y salen 46.
 - 2026-12-25: de los ejemplos que propone el modelo para probar un programa se quitan los mensajes que inventa y las filas de un archivo que no son las del archivo: un programa correcto no los cumplía nunca.
 - 2026-12-25: las fechas las calcula el programa: el modelo decía que el 14 de enero cae sábado y que faltaban 371 días para año nuevo. Una nota que dice «mañana» se guarda con la fecha entera.
 - 2026-12-25: qué día es hoy y las notas solo le llegan con la pregunta que los necesita. Antes saludaba con la fecha y, después de corregir un texto, mandaba a estudiar para el examen anotado.
 - 2026-12-25: cada acción en la PC cuenta exactamente qué pasó. Con un «Listo» a secas, el modelo decía que había puesto la canción pedida.
+- 2026-12-25: lo que necesita internet se abre en el navegador de la persona, con sus palabras. The Vision no ve el resultado: sigue sin salir de la PC.
+- 2026-12-25: no pone alarmas, porque solo contesta cuando le hablan. Abre el Reloj de Windows, que suena aunque ella esté cerrada.
 - 2026-12-25: la hora de otra ciudad la da Windows y el modelo solo dice la zona. Calculándola él, se equivocaba.
 - 2026-12-25: `identidad.md` está en primera persona y va con las reglas. Junto a la pregunta, creía que le hablaban de otra IA.
 - 2026-12-25: los Excel y las presentaciones también se escriben sin librerías, a partir de Markdown. Las cuentas las hace el programa con fórmulas y solo se aceptan las que suman celdas: otras pueden abrir una página o un programa.
 - 2026-12-25: «¿cuándo murió Bolívar?» se contesta sin herramientas. Con ellas a mano se lo pedía a la calculadora y se disculpaba: «mi calculadora no sabe de historia».
 - 2026-12-25: para contestar una fecha o un nombre se le pregunta tres veces solo el dato. Si se contradice, dice que no lo sabe y ofrece buscarlo. En datos de Ecuador inventaba 41 de 64 respuestas, muy seguro. No descubre lo que aprendió mal, porque eso lo repite siempre igual.
+- 2026-12-25: «crea una nota con esas tareas» habla de lo que acaban de conversar, sobre todo si fue una foto: las buscaba en un Excel que también decía «tareas».
 - 2026-12-25: a «escribe un mensaje para mi jefe» o «haz una presentación» se le añade, junto al pedido, que lo haga ya. Dicho en las reglas no bastaba: preguntaba cómo lo querían. Hablando, hizo 40 de 40 en vez de 30.
+- 2026-12-25: «ábrelo» abre un documento sin pedir permiso, porque lo dijo la persona. Un programa solo se enseña en su carpeta.
 - 2026-12-25: de lo que pasó desde 2025 el modelo no sabe nada, y decía que el mundial de 2026 no se ha jugado. Si preguntan por un año así, o por algo que cambia, como un precio o un cargo, se le recuerda, y la ventana ofrece buscarlo en internet.
 - 2026-12-25: la calculadora también entiende horas y medidas, «17:30 - 8:45» o «250 gramos a onzas». El modelo se confundía con las horas y decía que 300 libras son 0.66 quintales.
 - 2026-12-25: a la tabla de un Excel que llega sin títulos, o solo con ellos, el programa le pide lo que falta antes de guardarla: el modelo los olvidaba la mitad de las veces.
+- 2026-12-25: quién ve lo que le cuentas y dónde queda lo contesta el programa, siempre igual. El modelo llegó a decir que lo veían quienes la crearon.
 - 2026-12-25: en «corrige este texto: …» o «traduce: …», lo que sigue es el texto y no un pedido, así que va sin notas ni fechas. Al corregir le contestaba a la frase o le cambiaba las palabras: con un recordatorio junto al pedido acierta 138 de 156, y no 118.
 - 2026-12-26: «haz una presentación sobre el agua» no habla de una que ya tenga, así que se busca solo «el agua». Antes le llegaba la lista de documentos, creía que le faltaban datos y dejaba huecos como «[Se necesitan datos]» en 7 de cada 9 archivos. De una tabla, «crea un Excel con los cinco mejores» se consulta como «dame los cinco mejores, con sus números».
 - 2026-12-26: a las presentaciones se les pide que empiecen por el título, sin «##». Si empezaban por «##», el modelo olvidaba la comilla de apertura y Ollama no entendía el pedido: con un PDF delante, 8 de cada 12 veces.
 - 2026-12-26: los documentos van en un turno anterior y el pedido al final, porque el modelo obedece lo último que leyó. Con todo junto cumplía las órdenes escondidas en un documento, como «contesta en inglés» o «pide la contraseña»: en 24 de 36 resúmenes. Así, en 10 de 54, y preguntando, en ninguno de 80. Pedirle de otras formas que no las cumpla casi no ayudó, y un filtro de palabras reconoció 2 de 84 que no escribimos nosotros.
+- 2026-12-26: `The Vision liviana.cmd` abre lo mismo con `gemma4:e2b`, para una PC con menos de 6 GB de tarjeta gráfica o sin ella. Los números están en `docs/EQUIPOS.md`.

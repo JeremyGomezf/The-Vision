@@ -1,0 +1,638 @@
+import { acomodar, guardar, gustos, prepararAjustes } from "./ajustes.js";
+import { colorear, copiar, escribir } from "./escrito.js";
+import { flotar, sePuedeFlotar } from "./flotante.js";
+import { capturar, preparar } from "./fotos.js";
+import { crearOrbe } from "./orbe.js";
+import { Altavoz, Microfono } from "./sonido.js";
+
+const $ = (id) => document.getElementById(id);
+const charla = $("charla"), campo = $("texto"), fotos = $("fotos");
+
+// La clave llega tras el # de la dirección y se guarda solo mientras la ventana esté abierta.
+const clave = location.hash.slice(1) || sessionStorage.clave || "";
+sessionStorage.clave = clave;
+history.replaceState(null, "", "/");
+
+let usado = 0; // cuándo fue el último pedido
+
+async function pedir(ruta, datos, señal, cabeceras) {
+  if (datos !== undefined) usado = Date.now();
+  const talCual = datos === undefined || datos instanceof ArrayBuffer || datos instanceof Blob;
+  const respuesta = await fetch(ruta, {
+    method: datos === undefined ? "GET" : "POST",
+    headers: { "X-Vision": clave, ...cabeceras },
+    body: talCual ? datos : JSON.stringify(datos),
+    signal: señal,
+  });
+  if (respuesta.ok) return respuesta;
+  const { error } = await respuesta.json().catch(() => ({}));
+  throw new Error(error ?? "The Vision no respondió. Cierra esta ventana y vuelve a abrirla.");
+}
+
+// --- Qué está pasando
+
+const microfono = new Microfono();
+const altavoz = new Altavoz(
+  async (texto) => (await pedir("/voz", { texto, voz: gustos.quien, velocidad: gustos.velocidad })).arrayBuffer(),
+  () => refrescar(),
+);
+let despierta = false, cargando = false, turno = null, permiso = null, entendiendo = false, aviso = "";
+let haciendo = "", trabajando = false, inicio = 0; // en qué va el pedido, si ya usó algo de la PC y desde cuándo
+let grabando = ""; // «activa» cuando le estás hablando; «espera» en manos libres, hasta oír su nombre
+let hayVoz = true, libres = false, ultimo = "";
+let sobre = 0; // hasta cuándo mostrar que se puede soltar el archivo que están arrastrando
+
+function nivel() {
+  if (grabando === "activa") return microfono.nivel();
+  return altavoz.nivel() || microfono.nivel() * 0.3; // en manos libres se nota apenas que está oyendo
+}
+
+const moverOrbe = crearOrbe($("orbe").firstElementChild, nivel);
+let moverFlotante = null, dicho = ""; // el orbe flotante, si está abierto, y la última frase de la respuesta
+
+function estado() {
+  if (!despierta) return "dormido";
+  if (sobre) return "soltar";
+  if (grabando === "activa") return "escuchando";
+  if (permiso) return "permiso";
+  if (altavoz.hablando) return "hablando";
+  return entendiendo || turno ? "pensando" : "reposo";
+}
+
+function refrescar() {
+  const ahora = estado();
+  const titulos = {
+    dormido: "Despertando…",
+    soltar: "Suéltalo aquí",
+    escuchando: "Te escucho",
+    permiso: "Necesito tu permiso",
+    hablando: "Hablando",
+    pensando: entendiendo ? "Entendiendo…" : trabajando ? "Trabajando…" : "Pensando…",
+    reposo: aviso || (libres ? "Di «Vision» y lo que necesites" : charla.children.length ? "¿Algo más?" : "¿En qué te ayudo?"),
+  };
+  const pistas = {
+    soltar: "PDF, Word, Excel, PowerPoint, texto o una foto. No sale de tu PC",
+    escuchando: microfono.solo ? "Al terminar, quédate callado y lo envío" : "Suelta para enviar",
+    pensando: [cargando ? "Todavía estoy cargando el modelo" : entendiendo ? "" : haciendo, tiempo()].filter(Boolean).join(" · "),
+    hablando: "Esc para que se calle",
+    reposo: cargando ? "Cargando el modelo. Ya puedes pedir algo, pero la primera respuesta tarda"
+      : libres ? "El micrófono está abierto. Lo que no empiece por su nombre se descarta" : "Mantén la barra espaciadora y habla, o escríbelo",
+  };
+  document.body.dataset.estado = ahora;
+  document.title = permiso ? "Necesito tu permiso · The Vision" : "The Vision"; // se lee en la barra de tareas
+  $("estado").textContent = titulos[ahora];
+  $("pista").textContent = pistas[ahora] ?? "";
+  // Como en los chats del teléfono: con el campo vacío hay un micrófono; al escribir, el botón de enviar.
+  const oyendo = grabando === "activa", vacio = !campo.value.trim(), conFotos = fotos.children.length > 0;
+  $("enviar").hidden = oyendo || !(ocupada() || !vacio || conFotos);
+  $("hablar").hidden = !oyendo && (ocupada() || !vacio); // con una foto sola están los dos: se puede preguntar hablando
+  $("enviar").classList.toggle("ocupada", ocupada() && vacio && !conFotos);
+  $("enviar").ariaLabel = $("enviar").title = ocupada() && vacio && !conFotos ? "Detener" : "Enviar";
+  campo.placeholder = conFotos ? "¿Qué quieres saber?" : "Pídeme algo";
+  $("voz").ariaPressed = String(gustos.voz);
+  $("pensar").ariaPressed = String(gustos.pensar);
+  $("libres").ariaPressed = String(libres);
+  $("ideas").hidden = !despierta || document.body.classList.contains("con-charla");
+  moverOrbe(ahora);
+  moverFlotante?.(ahora, permiso ? "Toca para ver el permiso" : titulos[ahora], ahora === "reposo" || ahora === "hablando" ? dicho : "");
+}
+
+function tiempo() {
+  const segundos = Math.round((performance.now() - inicio) / 1000);
+  if (segundos < 5) return "";
+  return segundos < 60 ? `${segundos} s` : `${Math.floor(segundos / 60)} min ${segundos % 60} s`;
+}
+
+const ocupada = () => Boolean(turno || altavoz.hablando || entendiendo);
+
+function avisar(texto) {
+  aviso = texto;
+  refrescar();
+  clearTimeout(avisar.reloj);
+  avisar.reloj = setTimeout(() => { aviso = ""; refrescar(); }, 7000);
+}
+
+// --- La conversación
+
+function crear(etiqueta, clase, texto = "") {
+  return Object.assign(document.createElement(etiqueta), { className: clase, textContent: texto });
+}
+
+const calma = matchMedia("(prefers-reduced-motion: reduce)");
+
+/** Con la primera línea, el orbe se encoge y se mueve para dejarle lugar a la conversación. */
+function conCharla(hay) {
+  if (document.body.classList.contains("con-charla") === hay) return;
+  const cambiar = () => { document.body.classList.toggle("con-charla", hay); refrescar(); bajar(true); };
+  if (!document.startViewTransition || calma.matches || document.hidden) return cambiar();
+  document.startViewTransition(cambiar).ready.catch(() => {}); // si cambian el tamaño de la ventana, se salta la animación
+}
+
+function poner(nodo) {
+  charla.querySelector(".actual")?.classList.remove("actual"); // el paso anterior ya terminó
+  charla.append(nodo);
+  conCharla(true);
+  bajar(true);
+  return nodo;
+}
+
+const agregar = (etiqueta, clase, texto) => poner(crear(etiqueta, clase, texto));
+
+function agregarAcciones(texto, frases) {
+  const acciones = $("acciones").content.firstElementChild.cloneNode(true);
+  const [copia, repite] = acciones.children;
+  copia.onclick = () => copiar(copia, texto);
+  repite.hidden = !hayVoz || !frases.length;
+  repite.onclick = () => { altavoz.callar(); frases.forEach((frase) => altavoz.decir(frase)); refrescar(); };
+  poner(acciones);
+}
+
+/** Sigue la respuesta, salvo que la persona haya subido a leer algo. */
+function bajar(siempre) {
+  if (siempre || lejos() < 120) charla.scrollTop = charla.scrollHeight;
+}
+const lejos = () => charla.scrollHeight - charla.scrollTop - charla.clientHeight;
+charla.addEventListener("scroll", () => { $("bajar").hidden = lejos() < 240; });
+$("bajar").onclick = () => charla.scrollTo({ top: charla.scrollHeight, behavior: calma.matches ? "auto" : "smooth" });
+
+async function* eventos(respuesta) {
+  const lector = respuesta.body.pipeThrough(new TextDecoderStream()).getReader();
+  let resto = "";
+  for (let { value, done } = await lector.read(); !done; { value, done } = await lector.read()) {
+    const lineas = (resto + value).split("\n");
+    resto = lineas.pop();
+    for (const linea of lineas) yield JSON.parse(linea);
+  }
+}
+
+/** `documentos` son los nombres de los que acaba de soltar: se muestran en lugar de la orden que los lee. */
+async function preguntar(texto, documentos) {
+  detener();
+  const este = (turno = new AbortController());
+  const imagenes = documentos ? [] : [...fotos.querySelectorAll("img")];
+  const franjas = imagenes.length === 1 ? imagenes[0].franjas : []; // con varias no cabrían en lo que el modelo recuerda
+  charla.querySelector(".ideas")?.remove();
+  if (documentos) for (const nombre of documentos) agregar("p", "mio documento", nombre);
+  else agregar("p", "mio", texto);
+  if (imagenes.length) {
+    const vistas = crear("span", "vistas");
+    vistas.append(...imagenes);
+    charla.lastElementChild.prepend(vistas);
+    fotos.replaceChildren();
+    bajar(true);
+  }
+  let nodo = null, escrito = "", frases = [], ideas = {};
+  haciendo = dicho = "";
+  trabajando = false;
+  inicio = performance.now();
+  const reloj = setInterval(refrescar, 1000);
+  refrescar();
+  try {
+    const base64 = (direccion) => direccion.split(",")[1];
+    const datos = {
+      texto, voz: gustos.voz && hayVoz, pensar: gustos.pensar,
+      imagenes: imagenes.map(({ src }) => base64(src)), franjas: franjas.map(base64),
+    };
+    for await (const evento of eventos(await pedir("/mensaje", datos, este.signal))) {
+      if (evento.tipo === "texto") {
+        nodo ??= agregar("article", "suyo");
+        escribir(nodo, (escrito += evento.texto));
+        bajar();
+      } else if (evento.tipo === "borra") { // dijo que hizo algo y no era verdad: lo intenta de nuevo
+        nodo?.remove();
+        [nodo, escrito, frases] = [null, "", []];
+        altavoz.callar();
+      } else if (evento.tipo === "frase") {
+        if (!permiso) frases.push((dicho = evento.texto)); // la pregunta de un permiso no se repite al volver a escuchar
+        if (gustos.voz) altavoz.decir(evento.texto);
+      } else if (evento.tipo === "paso") {
+        haciendo = evento.texto;
+        trabajando = true;
+        agregar("p", "paso actual", evento.texto);
+        [nodo, escrito, frases] = [null, "", []]; // lo que diga después va debajo de este paso
+      } else if (evento.tipo === "permiso") {
+        mostrarPermiso(evento);
+        [nodo, escrito, frases] = [null, "", []];
+      } else if (evento.tipo === "ideas") {
+        ideas = evento.opciones;
+      } else if (evento.tipo === "gusto") { // «habla más despacio»: la respuesta ya suena así
+        acomodar(evento);
+        if (!gustos.voz) altavoz.callar();
+        if (evento.otra && $("quien").length < 2) avisar("Windows solo tiene una voz en español");
+      } else if (evento.tipo === "modelo") {
+        haciendo = evento.nombre;
+      } else if (evento.tipo === "error") {
+        agregar("p", "error", evento.texto);
+      }
+      refrescar();
+    }
+    if (nodo) agregarAcciones(escrito, frases);
+    sugerir(ideas);
+  } catch (error) {
+    if (error.name === "AbortError") agregar("p", "paso", "Lo detuviste.");
+    else agregar("p", "error", error.message);
+  }
+  clearInterval(reloj);
+  charla.querySelector(".actual")?.classList.remove("actual");
+  if (turno === este) turno = null;
+  refrescar();
+}
+
+/** Lo que suele venir después, a un clic. Desaparece con el siguiente pedido. */
+function sugerir(ideas) {
+  const caja = crear("div", "ideas");
+  for (const [corta, pedido] of Object.entries(ideas)) caja.appendChild(crear("button", "", corta)).onclick = () => preguntar(pedido);
+  if (caja.children.length) poner(caja);
+}
+
+/** Una orden que no se muestra en la conversación. Devuelve lo que contestó el servidor. */
+async function ordenar(texto) {
+  const respuesta = [];
+  for await (const evento of eventos(await pedir("/mensaje", { texto }))) respuesta.push(evento);
+  return respuesta;
+}
+
+function nueva() {
+  detener();
+  fotos.replaceChildren();
+  $("seguir").hidden = !charla.children.length; // por si la cerró sin querer
+  charla.replaceChildren();
+  conCharla(false);
+  ordenar("/nueva").catch((error) => avisar(error.message));
+  campo.focus();
+}
+
+async function seguir() {
+  const { mensajes } = (await ordenar("/seguir")).find(({ tipo }) => tipo === "anterior") ?? { mensajes: [] };
+  for (const { role, content } of mensajes) {
+    if (role === "user") agregar("p", "mio", content);
+    else escribir(agregar("article", "suyo"), content);
+  }
+  agregar("p", "corte", "Seguimos desde aquí");
+}
+
+function detener() {
+  altavoz.callar();
+  if (permiso) permiso.cerrar("Sin respuesta");
+  if (turno) {
+    pedir("/detener", {}).catch(() => {});
+    turno.abort();
+    turno = null;
+  }
+  refrescar();
+}
+
+// --- Permisos
+
+function detallar(caja, clave, valor, archivo = "") {
+  const lenguaje = archivo.endsWith(".py") && "python";
+  if (clave.startsWith("OJO")) {
+    caja.append(crear("p", "ojo", `Ojo, este programa ${valor}.`));
+  } else if (clave === "contenido" && /\.(docx|md)$/i.test(archivo)) {
+    escribir(caja.appendChild(crear("div", "hoja suyo")), valor); // como va a quedar, no con los símbolos de Markdown
+  } else if (valor.includes("\n") || valor.length > 90) {
+    const texto = caja.appendChild(crear("pre", /\.(docx|md|txt)$/i.test(archivo) ? "corrido" : ""));
+    for (const linea of valor.replace(/^\n|\n$/g, "").split("\n")) {
+      const renglon = texto.appendChild(crear("span", clave === "cambios" ? { "+": "entra", "-": "sale" }[linea[0]] ?? "" : ""));
+      renglon.append(...(lenguaje && clave !== "cambios" ? colorear(linea, lenguaje) : [linea]), "\n");
+    }
+  } else {
+    caja.append(crear("p", "", `${clave}: ${valor}`));
+  }
+}
+
+function mostrarPermiso({ id, pregunta, detalle, abrible }) {
+  const tarjeta = $("permiso").content.firstElementChild.cloneNode(true);
+  tarjeta.querySelector("h2").textContent = pregunta;
+  // Las advertencias van primero, y lo que ya dice la pregunta no se repite.
+  const datos = Object.entries(detalle).filter(([c, v]) => !["archivo", "origen", "destino"].includes(c) || !pregunta.includes(v));
+  datos.sort(([a], [b]) => b.startsWith("OJO") - a.startsWith("OJO"));
+  for (const [clave, valor] of datos) detallar(tarjeta.querySelector(".detalle"), clave, valor, detalle.archivo);
+  const cerrar = (resultado) => {
+    const decision = crear("p", "decision", resultado);
+    if (abrible && resultado === "Permitido") {
+      decision.appendChild(crear("button", "", abrible)).onclick = () => pedir("/abrir", { id }).catch((error) => avisar(error.message));
+    }
+    tarjeta.querySelector(".botones").replaceWith(decision);
+    tarjeta.classList.add("resuelta");
+    permiso = null;
+    refrescar();
+  };
+  const responder = (permitir) => {
+    altavoz.callar();
+    cerrar(permitir ? "Permitido" : "No permitido");
+    pedir("/permiso", { id, permitir }).catch((error) => agregar("p", "error", error.message));
+  };
+  tarjeta.querySelector(".si").onclick = () => responder(true);
+  tarjeta.querySelector(".no").onclick = () => responder(false);
+  permiso = { cerrar };
+  poner(tarjeta);
+  tarjeta.focus({ preventScroll: true }); // a la tarjeta, no al botón: la barra espaciadora no debe aprobar nada
+}
+
+// --- Documentos y fotos: se sueltan en la ventana, se eligen con el clip o se pegan
+
+/** Las fotos esperan encima del campo hasta que pregunten algo. */
+function ponerFoto({ entera, franjas }) {
+  if (fotos.children.length === 4) throw new Error("solo puedo mirar cuatro a la vez");
+  const boton = Object.assign(crear("button", ""), { type: "button", title: "Quitar", ariaLabel: "Quitar la imagen" });
+  boton.appendChild(Object.assign(crear("img", ""), { src: entera, alt: "Imagen que le muestras", franjas }));
+  boton.onclick = () => { boton.remove(); refrescar(); };
+  fotos.append(boton);
+  campo.focus();
+  refrescar();
+}
+
+async function darArchivos(archivos) {
+  const nombres = [];
+  for (const archivo of despierta ? archivos : []) {
+    try {
+      if (archivo.type.startsWith("image/")) {
+        ponerFoto(await preparar(archivo));
+        continue;
+      }
+      if (archivo.size > 100e6) throw new Error("pesa más de 100 MB");
+      const datos = await pedir("/documento", archivo, undefined, { "X-Nombre": encodeURIComponent(archivo.name) });
+      nombres.push((await datos.json()).nombre);
+    } catch (error) {
+      agregar("p", "error", `No pude leer ${archivo.name}: ${error.message}.`);
+    }
+  }
+  if (nombres.length) await preguntar(`/documento ${nombres.join("|")}`, nombres);
+}
+
+const traeArchivos = (evento) => evento.dataTransfer?.types.includes("Files");
+addEventListener("dragover", (evento) => {
+  if (!traeArchivos(evento)) return;
+  evento.preventDefault(); // sin esto, el navegador abriría el archivo en lugar de la página
+  clearTimeout(sobre);
+  sobre = setTimeout(() => { sobre = 0; refrescar(); }, 200); // llega muchas veces por segundo mientras siga encima
+  if (document.body.dataset.estado !== "soltar") refrescar();
+});
+addEventListener("drop", (evento) => {
+  if (!traeArchivos(evento)) return;
+  evento.preventDefault();
+  darArchivos([...evento.dataTransfer.files]);
+});
+addEventListener("paste", (evento) => {
+  const { files } = evento.clipboardData;
+  if (!files.length || evento.clipboardData.getData("text")) return; // de Excel llega el texto y, además, su foto
+  evento.preventDefault();
+  darArchivos([...files]);
+});
+$("adjuntar").onclick = $("leer").onclick = () => $("archivos").click();
+$("archivos").onchange = () => {
+  darArchivos([...$("archivos").files]);
+  $("archivos").value = ""; // para poder elegir otra vez el mismo
+};
+$("pantalla").onclick = async () => {
+  try {
+    ponerFoto(await capturar());
+  } catch (error) {
+    if (error.name !== "NotAllowedError") avisar(`No pude ver la ventana: ${error.message}`); // ese es que se arrepintió
+  }
+};
+
+// --- Hablarle
+
+function porQueNoOye(error) {
+  if (error.name === "NotAllowedError") return "No tengo permiso para usar el micrófono";
+  if (error.name === "NotFoundError") return "No encuentro ningún micrófono";
+  return `El micrófono no respondió (${error.message})`;
+}
+
+async function oir(wav) {
+  return (await pedir("/oir", wav)).json();
+}
+
+const pausa = (milisegundos) => new Promise((seguir) => setTimeout(seguir, milisegundos));
+
+async function escuchar() {
+  if (!despierta) return;
+  microfono.cancelar(); // la escucha de manos libres, si estaba
+  detener();
+  grabando = "activa";
+  refrescar();
+  let texto = "";
+  try {
+    const wav = await microfono.grabar();
+    grabando = "";
+    if (wav === undefined) return; // lo canceló
+    if (!wav) return avisar("No te escuché");
+    if (gustos.voz) altavoz.pitar();
+    entendiendo = true;
+    refrescar();
+    ({ texto } = await oir(wav));
+    if (!texto) avisar("No entendí lo que dijiste");
+  } catch (error) {
+    avisar(error instanceof DOMException ? porQueNoOye(error) : error.message);
+  } finally {
+    grabando = "";
+    entendiendo = false;
+    if (!libres) microfono.cerrar();
+    refrescar();
+  }
+  if (texto) await preguntar(texto);
+}
+
+/** Manos libres: oye todo, pero solo atiende lo que empieza por su nombre. Lo demás no se muestra ni se guarda. */
+async function escucharSiempre() {
+  let sinNombre = 0; // hasta cuándo se puede seguir la conversación sin repetir «Vision»
+  while (libres) {
+    if (ocupada() || grabando) {
+      await pausa(250); // mientras habla no escucha: se contestaría sola
+      continue;
+    }
+    try {
+      grabando = "espera";
+      microfono.solo = true;
+      const wav = await microfono.grabar({ espera: Infinity });
+      if (grabando === "espera") grabando = "";
+      if (!wav || !libres) continue;
+      const { texto, llamado } = await oir(wav);
+      const pedido = llamado ?? (performance.now() < sinNombre ? texto : null);
+      if (pedido === null || !libres || ocupada() || grabando) continue;
+      if (pedido && gustos.voz) altavoz.pitar();
+      if (pedido) await preguntar(pedido);
+      else altavoz.decir("¿Sí?");
+      while (ocupada()) await pausa(250);
+      sinNombre = performance.now() + 10_000;
+    } catch (error) {
+      libres = false;
+      grabando = "";
+      avisar(error instanceof DOMException ? porQueNoOye(error) : error.message);
+    }
+  }
+  if (!grabando) microfono.cerrar();
+  refrescar();
+}
+
+/** Mantener presionado graba hasta soltar; un toque corto graba hasta que te quedes callado. */
+let desde = 0;
+function presionar() {
+  if (grabando === "activa") return microfono.terminar();
+  calentar();
+  desde = performance.now();
+  microfono.solo = false;
+  escuchar();
+}
+function soltar() {
+  if (!desde) return;
+  if (performance.now() - desde > 400) microfono.terminar();
+  else microfono.solo = true;
+  desde = 0;
+  refrescar();
+}
+
+// --- Botones y teclas
+
+for (const boton of [$("orbe"), $("hablar")]) {
+  boton.addEventListener("pointerdown", (evento) => {
+    if (evento.button) return;
+    boton.setPointerCapture(evento.pointerId);
+    presionar();
+  });
+  boton.addEventListener("pointerup", soltar);
+  boton.addEventListener("pointercancel", soltar);
+}
+
+$("libres").onclick = () => {
+  libres = !libres && despierta;
+  if (libres) escucharSiempre();
+  else if (grabando === "espera") microfono.cancelar();
+  refrescar();
+};
+
+$("flotar").hidden = !sePuedeFlotar;
+$("flotar").onclick = async () => {
+  if (moverFlotante) return documentPictureInPicture.window?.close();
+  moverFlotante = await flotar({
+    nivel, soltar, teclas,
+    presionar: () => (permiso ? window.focus() : presionar()), // los permisos se leen y se dan en la ventana grande
+    alCerrar: () => { moverFlotante = null; refrescar(); },
+  });
+  refrescar();
+};
+
+$("voz").onclick = () => {
+  guardar({ voz: !gustos.voz });
+  if (!gustos.voz) altavoz.callar();
+  refrescar();
+};
+
+$("pensar").onclick = () => { guardar({ pensar: !gustos.pensar }); refrescar(); };
+$("nueva").onclick = nueva;
+$("seguir").onclick = () => seguir().catch((error) => avisar(error.message));
+for (const idea of $("ideas").querySelectorAll("button:not([id])")) idea.onclick = () => preguntar(idea.textContent);
+
+$("pedido").onsubmit = (evento) => {
+  evento.preventDefault();
+  const texto = campo.value.trim() || (fotos.children.length ? "¿Qué ves en la imagen?" : "");
+  if (!texto) return ocupada() && detener();
+  if (!despierta) return;
+  ultimo = texto;
+  campo.value = "";
+  preguntar(texto);
+};
+
+campo.oninput = () => { calentar(); refrescar(); };
+
+/** La barra espaciadora para hablar y Esc para callarla, también desde el orbe flotante. */
+function teclas(evento) {
+  if (evento.type === "keyup") return evento.key === " " && soltar();
+  if (evento.key === " " && !evento.repeat) presionar();
+  if (evento.key === "Escape") {
+    microfono.cancelar();
+    detener();
+  }
+}
+
+addEventListener("keydown", (evento) => {
+  if ($("ajustes").open) return;
+  const enBoton = document.activeElement?.closest("button") && document.activeElement !== $("orbe");
+  if (evento.key === "Escape") {
+    teclas(evento);
+  } else if (evento.key === " " && !campo.value && !enBoton) {
+    evento.preventDefault();
+    teclas(evento);
+  } else if (evento.key === "Enter" && !evento.shiftKey && document.activeElement === campo) {
+    evento.preventDefault();
+    $("pedido").requestSubmit();
+  } else if (evento.key === "ArrowUp" && ultimo && !campo.value && document.activeElement === campo) {
+    evento.preventDefault();
+    campo.value = ultimo; // para corregir o repetir lo último
+    refrescar();
+  } else if (evento.key.length === 1 && !evento.ctrlKey && !evento.altKey && !evento.metaKey && !enBoton) {
+    campo.focus(); // cualquier letra empieza a escribir
+  }
+});
+addEventListener("keyup", teclas);
+// Con el ratón, el botón no se queda con la barra espaciadora.
+addEventListener("click", (evento) => { if (evento.detail) evento.target.closest?.("button")?.blur(); });
+
+// --- Al abrir
+
+async function despertar() {
+  const datos = await (await pedir("/estado")).json();
+  hayVoz = datos.voces.length > 0;
+  $("seguir").hidden = !datos.anterior;
+  $("agenda").textContent = datos.agenda.length ? `Me pediste recordar: ${datos.agenda.join("; ")}` : "";
+  prepararAjustes(datos, () => { altavoz.callar(); altavoz.decir("Así sueno. ¿Qué te parece?"); }, () => {
+    nueva();
+    ordenar("/olvidar").then(() => { $("seguir").hidden = true; avisar("Borré el historial y las notas"); });
+  });
+  despierta = true;
+  refrescar();
+  if (!datos.ollama) agregar("p", "error", "Ollama no responde. Si no lo tienes, instálalo desde ollama.com. Después vuelve a abrir esta ventana.");
+  else if (datos.faltan.length) ofrecerDescarga(datos.faltan);
+  else await cargar();
+}
+
+/** Pasa el modelo del disco a la tarjeta gráfica. Si ya estaba, es inmediato. */
+async function cargar() {
+  const reloj = setTimeout(() => { cargando = true; refrescar(); }, 500);
+  await pedir("/cargar", {}).catch(() => {}); // si falla, se verá al hacer la primera pregunta
+  clearTimeout(reloj);
+  cargando = false;
+  refrescar();
+}
+
+/** Ollama suelta el modelo a los 5 minutos sin usarlo. Si ya pasaron, se va cargando mientras escribes o hablas. */
+function calentar() {
+  if (despierta && !ocupada() && Date.now() - usado > 280_000) cargar();
+}
+
+const gigas = (bytes) => (bytes / 1e9).toLocaleString("es", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+/** Los modelos se bajan una sola vez, con Ollama. Después ya no hace falta internet. */
+function ofrecerDescarga(modelos) {
+  const tarjeta = $("descarga").content.firstElementChild.cloneNode(true);
+  const [boton, barra, detalle] = ["button", "progress", ".avance"].map((cual) => tarjeta.querySelector(cual));
+  detalle.textContent = modelos.join(", ");
+  boton.onclick = async () => {
+    boton.hidden = true;
+    barra.hidden = false;
+    try {
+      for (const modelo of modelos) {
+        detalle.textContent = `Preparando ${modelo}…`;
+        for await (const { tipo, texto, hecho, total } of eventos(await pedir("/descargar", { modelo }))) {
+          if (tipo === "error") throw new Error(texto);
+          barra.value = hecho / total;
+          detalle.textContent = `${modelo}: ${gigas(hecho)} de ${gigas(total)} GB`;
+        }
+      }
+      tarjeta.replaceChildren(crear("p", "", "Todo listo. Ya puedes hablarme."));
+      cargar();
+    } catch (error) {
+      detalle.textContent = error.message;
+      barra.hidden = true;
+      boton.hidden = false;
+      boton.textContent = "Intentar otra vez";
+    }
+  };
+  poner(tarjeta);
+}
+
+guardar();
+refrescar();
+despertar().catch((error) => { $("estado").textContent = error.message; });

@@ -10,7 +10,9 @@ MODELOS = {
     "revisor": os.environ.get("VISION_REVISOR", "gemma4:e4b"),
     "estudio": os.environ.get("VISION_ESTUDIO", "gemma4:e4b"),  # escribe tus guías: aquí conviene uno que piense
     "embeddings": os.environ.get("VISION_EMBED", "embeddinggemma"),
+    "oido": os.environ.get("VISION_OIDO", "gemma4:e4b"),  # tiene que aceptar audio
 }
+VOZ = os.environ.get("VISION_VOZ", "Raul")  # parte del nombre de una voz instalada; Sabina es la otra de México
 CONTEXTO = int(os.environ.get("VISION_CONTEXTO", "8192"))  # tokens; súbelo si tu PC aguanta
 TURNOS_EN_MEMORIA = 12
 MAX_PASOS_AGENTE = 12
