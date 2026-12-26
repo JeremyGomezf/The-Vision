@@ -8,6 +8,7 @@ MODELOS = {
     "general": os.environ.get("VISION_GENERAL", "gemma4:e4b"),
     "codigo": os.environ.get("VISION_CODIGO", "gpt-oss:20b"),
     "revisor": os.environ.get("VISION_REVISOR", "gemma4:e4b"),
+    "estudio": os.environ.get("VISION_ESTUDIO", "gemma4:e4b"),  # escribe tus guías: aquí conviene uno que piense
     "embeddings": os.environ.get("VISION_EMBED", "embeddinggemma"),
 }
 CONTEXTO = int(os.environ.get("VISION_CONTEXTO", "8192"))  # tokens; súbelo si tu PC aguanta

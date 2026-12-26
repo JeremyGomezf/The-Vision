@@ -4,12 +4,18 @@ consola (`cli.py`) -> selector (`router.py`) -> agente (`agente.py`) -> modelo l
 
 documentos -> `lector.py` (texto por páginas) -> `rag.py` (trozos y vectores en `vision.db`) -> agente
 
+Para una pregunta se buscan los trozos que más se parecen. Para un resumen o una guía, `estudio.py` lee el documento
+entero: si no cabe de una vez, toma apuntes por partes y trabaja con ellos. Si el documento es un Excel, los trozos no
+alcanzan para «¿quién vendió más?»: `tablas.py` pasa las hojas a una base que solo vive en la memoria, el modelo escribe
+la consulta y la cuenta la hace SQLite.
+
 | Archivo | Responsabilidad | Dueño |
 | --- | --- | --- |
 | cli.py, router.py, memoria.py | consola, elección de modelo, historial | Jeremy |
 | ollama.py, rag.py | hablar con Ollama; índice de documentos y búsqueda | Adrian y Donovan |
-| lector.py | sacar el texto de Word, Excel, PowerPoint y PDF | Donovan |
+| lector.py, estudio.py | sacar el texto de Word, Excel, PowerPoint y PDF; resúmenes y guías | Donovan |
 | oficina.py, word.py, excel.py, diapositivas.py | crear documentos de Word, hojas de Excel y presentaciones a partir de Markdown | Donovan |
+| tablas.py | contestar con la tabla entera de un Excel | Donovan |
 | ejecucion.py, calculadora.py, medidas.py, texto.py | correr programas y avisar qué tocan; hacer cuentas, también con fechas, horas y medidas; comparar textos | Donovan |
 | agenda.py | las notas con fecha: qué día es cada una, cuánto falta y qué toca hoy | Donovan |
 | certeza.py | comprobar si el modelo de verdad sabe una fecha o un nombre, o se lo está inventando | Donovan |

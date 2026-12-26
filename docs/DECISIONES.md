@@ -14,6 +14,7 @@ Una línea por decisión: fecha, qué se decidió y por qué.
 - 2026-12-24: los Word se escriben sin librerías y llevan dentro su texto original, para poder corregirlos. Uno que hizo la persona no se toca: perdería su formato.
 - 2026-12-24: quién es y cómo habla está en `identidad.md`. A cada pedido va solo la primera parte: con la identidad entera hacía bien menos tareas.
 - 2026-12-24: cada conversación empieza con el modelo mirando de verdad la carpeta. Un ejemplo inventado enseñaba lo mismo, pero después creía que eso había pasado.
+- 2026-12-24: las guías las escribe un modelo que piensa, a partir de documentos. Sin documentos se avisa en la misma guía: un modelo no aprende de lo que él mismo escribe.
 - 2026-12-24: si el modelo dice que hizo algo y no usó ninguna herramienta, se borra y se le vuelve a pedir. Reclamarle funcionaba peor y dejaba disculpas en la conversación.
 - 2026-12-24: las fórmulas las traduce el programa. El modelo escribe LaTeX aunque sus reglas digan que no, y la voz se comía los signos.
 - 2026-12-24: si Gemma pide una herramienta mientras todavía piensa, Ollama no la ve y se pierde: se rescata de lo que pensó. En 80 cuentas pensando, acertó 50 sin el rescate y 79 con él.
@@ -22,6 +23,7 @@ Una línea por decisión: fecha, qué se decidió y por qué.
 - 2026-12-24: «agrégale café» habla del último archivo que se nombró, y el programa se lo da ya leído: buscándolo solo, el modelo intentó cambiar un PDF.
 - 2026-12-24: cada programa que se ejecuta va en un grupo de Windows y se cierra con todo lo que abrió. Con «taskkill» alguno quedaba corriendo solo.
 - 2026-12-25: sin «Pensar», la temperatura baja de 1 a 0.4: en 128 pedidos de todos los días falló 2 en vez de 7. Más baja, contaba siempre el mismo chiste.
+- 2026-12-25: las cuentas sobre un Excel las hace SQLite con una consulta que escribe el modelo. Viendo solo trozos de la tabla, acertaba 16 de 24 preguntas.
 - 2026-12-25: «dame una receta» o «dame tres ideas» lo entendía como buscarlas: «como soy una IA, no tengo recetas». De 48 pedidos así salían bien 11. Ahora las reglas y el comienzo de la conversación dicen que eso lo escribe él, y salen 46.
 - 2026-12-25: de los ejemplos que propone el modelo para probar un programa se quitan los mensajes que inventa y las filas de un archivo que no son las del archivo: un programa correcto no los cumplía nunca.
 - 2026-12-25: las fechas las calcula el programa: el modelo decía que el 14 de enero cae sábado y que faltaban 371 días para año nuevo. Una nota que dice «mañana» se guarda con la fecha entera.
