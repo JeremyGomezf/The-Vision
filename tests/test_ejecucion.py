@@ -113,6 +113,67 @@ class Correr(ConCarpeta):
         self.assertFalse((self.carpeta / "sigue_vivo.txt").exists())
 
 
+
+class EnSuConsola(ConCarpeta):
+    """Lo que hace la ventana: el programa corre en una consola nueva. Aquí se abre escondida."""
+
+    def setUp(self):
+        super().setUp()
+        self.procesos, real = [], subprocess.Popen
+
+        def abrir(*argumentos, **opciones):
+            self.procesos.append(real(*argumentos, **opciones))
+            return self.procesos[-1]
+
+        for objeto, nombre, valor in (
+            (ejecucion, "consola_aparte", True), (ejecucion, "EN_OTRA_CONSOLA", ejecucion.SIN_VENTANA),
+            (subprocess, "Popen", abrir),
+        ):
+            parche = patch.object(objeto, nombre, valor)
+            parche.start()
+            self.addCleanup(parche.stop)
+        self.addCleanup(self.cerrar)
+
+    def cerrar(self):
+        for proceso in self.procesos:
+            if proceso.poll() is None:
+                ejecucion.terminar(proceso)
+
+    def test_llega_lo_que_mostro_y_si_fallo(self):
+        resultado = ejecucion.correr(self.archivo("print('año 🚀')\n1 / 0"))
+        self.assertTrue(resultado.salida.startswith("año 🚀\n"))
+        self.assertIn("ZeroDivisionError", resultado.salida)
+        self.assertEqual((resultado.fallo, resultado.cancelada), ("terminó con error (código 1)", False))
+
+    def test_se_puede_detener_desde_la_ventana(self):
+        ruta = self.archivo("while True: pass")
+        with patch.object(ejecucion, "revisar", side_effect=[None, None, KeyboardInterrupt]):
+            self.assertTrue(ejecucion.correr(ruta).cancelada)
+        self.assertIsNotNone(self.procesos[0].poll())
+
+    def test_cerrar_la_consola_no_cuenta_como_error_del_programa(self):
+        ruta = self.archivo("while True: pass")
+        with patch.object(ejecucion, "revisar", self.cerrar):  # se llama con la consola ya abierta
+            resultado = ejecucion.correr(ruta)
+        self.assertEqual((resultado.fallo, resultado.cancelada), ("se detuvo: cerraste su consola", True))
+
+    @unittest.skipUnless(os.name == "nt", "solo en Windows se cierran también los programas hijos")
+    def test_el_programa_no_queda_corriendo_solo(self):
+        vivo = self.carpeta / "vivo.txt"
+        ruta = self.archivo(f"import time\nwhile True:\n    open({str(vivo)!r}, 'a').write('x')\n    time.sleep(0.05)")
+        limite = time.monotonic() + 30
+
+        def se_cae():
+            if vivo.exists() or time.monotonic() > limite:
+                self.procesos[0].kill()  # solo su consola, sin avisar al programa
+
+        with patch.object(ejecucion, "revisar", se_cae):
+            ejecucion.correr(ruta)
+        antes = vivo.stat().st_size
+        time.sleep(0.6)
+        self.assertEqual(vivo.stat().st_size, antes)
+
+
 class Riesgos(unittest.TestCase):
     def test_avisa(self):
         casos = {

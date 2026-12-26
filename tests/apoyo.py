@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from vision import config
+from vision import agente, config
 
 
 def si(*_):
@@ -15,6 +15,11 @@ def si(*_):
 
 def no(*_):
     return False
+
+
+def sin_apertura(mensajes):
+    """Quita lo que va siempre al comienzo: que el agente ya miró la carpeta."""
+    return [mensajes[0], *mensajes[1 + len(agente._apertura([])) :]]
 
 
 class ConCarpeta(unittest.TestCase):

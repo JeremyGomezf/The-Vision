@@ -3,17 +3,38 @@
 Un programa no se da por bueno porque «se ve bien»: se ejecuta con ejemplos que la persona aprobó.
 Si falla o muestra otra cosa, el resultado real vuelve al que programa para que lo corrija.
 """
+import contextlib
 import json
 import re
 from dataclasses import dataclass
 
-from . import config, ejecucion, herramientas, ollama, texto
+from . import agente, config, ejecucion, herramientas, lector, ollama, texto
 
 RONDAS = 2  # veces que el revisor puede pedir cambios antes de ejecutar
 INTENTOS = 3  # versiones que se prueban como máximo
 MAX_EJEMPLOS = 3
-BLOQUE = re.compile(r"(?:^[ \t]*```[^\n`]*|```[\w+#-]*)\n(.*?)(?:^[ \t]*```|\Z)", re.DOTALL | re.MULTILINE)
 SALIDA_PARA_CORREGIR = 2000  # caracteres del error que recibe el modelo
+MUESTRA = 1000  # caracteres que ve de cada archivo que nombra el pedido
+
+# «Hazme un juego de adivinar un número», ya sin tildes ni signos.
+_HAZ = (
+    r"(?:(?:me )?(?:puedes|podrias) |(?:quiero|necesito) que (?:me )?)?"
+    r"(?:haz|hazme|hacer|hacerme|hagas|crea|creame|crear|crearme|crees|programa|programame|programar|programes"
+    r"|escribe|escribeme|escribir|escribas) "
+)
+PEDIDO = re.compile(
+    _HAZ + r"(?:(?:un |una )?(?:nuevo |nueva |pequeno |pequena )?"
+    r"(?:programa|programita|juego|script|calculadora|algo en python)\b"
+    r"|(?=.*\b(?:en la|de|por) consola\b(?! de\b)))"  # «una lista de tareas en la consola»
+)
+# Si cambia cada vez, no hay ejemplo que valga: para cumplirlo, fijaría el número que hay que adivinar.
+AZAR = re.compile(r"\bazar\b|\baleatori|\brandom")
+DATOS = re.compile(r"\b(?:csv|tsv|json|xlsx)\b|\.txt\b", re.IGNORECASE)  # el pedido habla de un archivo que hay que leer
+FILA = re.compile(r"\S *[,;\t|] *\S")  # «Ana,8,9»: así es un archivo, no lo que alguien escribe con el teclado
+SIN_IMPORTANCIA = set(
+    "a al algo con consola de del donde el en la las lo los me mi mis para por programa programita pueda python que se "
+    "su un una y".split()
+)
 
 PROGRAMAR = (
     "Escribe un solo archivo Python completo, en un bloque de código, sin explicaciones. "
@@ -22,7 +43,8 @@ PROGRAMAR = (
 PROPONER_EJEMPLOS = (
     "Propón hasta 3 ejemplos para comprobar un programa de consola. Responde solo con JSON, con esta forma:\n"
     '[{"entrada": ["Ana"], "debe_mostrar": ["Ana"]}]\n'
-    "«entrada» es lo que la persona escribe con el teclado, un dato por línea y en orden. «debe_mostrar» son "
+    "«entrada» es lo que la persona escribe con el teclado, un dato por línea y en orden; si el programa lee un "
+    "archivo, lo que hay en el archivo no va ahí. «debe_mostrar» son "
     "los datos clave que tienen que aparecer en pantalla: números o palabras sueltas, nunca frases completas. "
     "Haz las cuentas con cuidado. Si el resultado depende del azar, la hora, internet o una ventana, responde []."
 )
@@ -40,18 +62,27 @@ class Ejemplo:
         return f"si escribes {', '.join(f'«{linea}»' for linea in self.entrada)}, muestra {muestra}"
 
 
+def archivo_para(frase):
+    """Si la frase pide un programa, devuelve un nombre de archivo que todavía no exista. Si no, None."""
+    frase = " ".join(re.findall(r"\w+", texto.normalizar(frase)))
+    if not (pedido := PEDIDO.match(frase)):
+        return None
+    que = frase[frase.rindex(" ", 0, pedido.end()):]
+    palabras = [p for p in que.split() if p not in SIN_IMPORTANCIA][:3]
+    nombre = "_".join(palabras) or "programa"
+    libres = (f"{nombre}{numero}.py" for numero in ("", *(f"_{n}" for n in range(2, 1000))))
+    return next(archivo for archivo in libres if not herramientas.resolver(archivo).exists())
+
+
 def _preguntar(rol, instruccion, pedido):
     mensajes = [{"role": "system", "content": instruccion}, {"role": "user", "content": pedido}]
-    return (ollama.chat(config.MODELOS[rol], mensajes).get("content") or "").replace("\r\n", "\n")
-
-
-def extraer_codigo(respuesta):
-    """El bloque más largo: algunos modelos añaden después otro corto con un ejemplo de uso."""
-    return max(BLOQUE.findall(respuesta), key=len, default=respuesta).strip().removesuffix("```").rstrip() + "\n"
+    # Con cada pedazo que llega se revisa si la persona lo detuvo desde la ventana.
+    respuesta = ollama.chat(config.MODELOS[rol], mensajes, al_token=lambda _: ejecucion.revisar())
+    return (respuesta.get("content") or "").replace("\r\n", "\n")
 
 
 def _programar(pedido):
-    return extraer_codigo(_preguntar("codigo", PROGRAMAR, pedido))
+    return texto.extraer_codigo(_preguntar("codigo", PROGRAMAR, pedido))
 
 
 def _lineas(valor, maximo):
@@ -146,6 +177,7 @@ def _probar(archivo, codigo, ejemplos, aprobar, avisar):
 
 def _hasta_que_funcione(archivo, codigo, base, ejemplos, aprobar, avisar):
     """Prueba, corrige y vuelve a probar. Devuelve (mensaje, si el archivo quedó en buen estado)."""
+    motivo = f"No logré que funcione del todo en {INTENTOS} intentos."
     for intento in range(1, INTENTOS + 1):
         final, error = _probar(archivo, codigo, ejemplos, aprobar, avisar)
         if not error:
@@ -156,20 +188,48 @@ def _hasta_que_funcione(archivo, codigo, base, ejemplos, aprobar, avisar):
         avisar(f"\ncorrigiendo con {config.MODELOS['codigo']}")
         nuevo = _programar(f"{base}\n\nCódigo actual:\n{codigo}\n\nAl probarlo falló:\n{error}\n\nCorrígelo.")
         if nuevo == codigo:
-            return "Me detuve: el modelo repitió el mismo código sin corregir el error.", False
+            motivo = "Me detuve: el modelo repitió el mismo código sin corregir el error."
+            break
         codigo = nuevo
-    return f"No logré que funcione en {INTENTOS} intentos. Prueba con un pedido más concreto u otro modelo.", False
+    if herramientas.resolver(archivo).is_file():  # si ni siquiera estaba bien escrito, no se guardó
+        motivo += f" Lo último quedó en {archivo}: pruébalo y dime qué cambiar, o pídelo con más detalle."
+    return motivo, False
 
 
-def _pedir_ejemplos(base, aprobar, avisar):
+def _creible(ejemplo, base, filas):
+    """Le quita lo que haría fallar a un programa que está bien. Devuelve None si no queda nada que comprobar.
+
+    El modelo escribe con el teclado las filas del archivo que lee el programa, e inventa mensajes que nadie pidió.
+    """
+    entrada = ejemplo.entrada
+    if sum(linea in filas for linea in entrada) > 1 or DATOS.search(base) and any(map(FILA.search, entrada)):
+        if not filas or not filas.issubset(entrada):
+            return None
+        entrada = ()  # es justo lo que ya tiene el archivo
+    sabido = "\n".join([base, *entrada])
+    seguros = [t for t in ejemplo.debe_mostrar if re.search(r"\d", t) or texto.contiene(sabido, t)]
+    debe_mostrar = tuple(t for t in seguros if not t.endswith(("...", "…")))  # «0.666…» no se puede comparar
+    return Ejemplo(entrada, debe_mostrar) if debe_mostrar else None
+
+
+def _pedir_ejemplos(base, filas, aprobar, avisar):
     """La persona decide si los ejemplos son correctos: el modelo puede equivocarse en una cuenta."""
     avisar(f"proponiendo ejemplos con {config.MODELOS['general']}")
-    ejemplos = leer_ejemplos(_preguntar("general", PROPONER_EJEMPLOS, base))
+    propuestos = leer_ejemplos(_preguntar("general", PROPONER_EJEMPLOS, base))
+    ejemplos = [e for propuesto in propuestos if (e := _creible(propuesto, base, filas))]
     if ejemplos and aprobar(
         "probar_con_ejemplos", {f"ejemplo {n}": herramientas.visible(e) for n, e in enumerate(ejemplos, 1)}
     ):
         return ejemplos
     return []
+
+
+def _muestras(pedido, menos):
+    """(nombre, cómo empieza) de los archivos que nombra: sin verlos, se imagina las columnas y el programa no sirve."""
+    for nombre in herramientas.nombres():
+        if nombre != menos and texto.contiene(pedido, nombre.rsplit("/", 1)[-1]):
+            with contextlib.suppress(OSError, ValueError):  # no es de texto, por ejemplo una foto
+                yield nombre, lector.leer_texto(herramientas.resolver(nombre))[0][:MUESTRA]
 
 
 def crear(archivo, pedido, aprobar, avisar=print):
@@ -184,7 +244,8 @@ def _crear(archivo, pedido, aprobar, avisar):
     try:
         ruta = herramientas.resolver(archivo)
         original = ruta.read_bytes() if ruta.is_file() else None
-        actual = herramientas.leer_texto(ruta)[0] if original is not None else ""
+        actual = lector.leer_texto(ruta)[0] if original is not None else ""
+        muestras = list(_muestras(pedido, archivo))
     except (OSError, ValueError) as error:
         return f"error: {error}"
     if original is not None:
@@ -196,10 +257,16 @@ def _crear(archivo, pedido, aprobar, avisar):
             f"\n\nPrograma actual:\n{actual}"
         )
 
+    filas = {linea.strip() for _, comienzo in muestras for linea in comienzo.splitlines()} - {""}
+    pedido += "".join(f"\n\n{n} ya existe y empieza así. {agente.como_informacion(c, pedido)}" for n, c in muestras)
     avisar(f"1/3 planificando con {config.MODELOS['general']}")
     plan = _preguntar("general", "Haz un plan corto, en pasos, para programar lo pedido.", pedido)
     base = f"Pedido: {pedido}\n\nPlan:\n{plan}"
-    ejemplos = _pedir_ejemplos(base, aprobar, avisar)
+    ejemplos = []
+    if AZAR.search(texto.normalizar(base)):
+        avisar("depende del azar, así que no hay ejemplos que valgan: lo pruebas tú")
+    else:
+        ejemplos = _pedir_ejemplos(base, filas, aprobar, avisar)
     if ejemplos:
         base += "\n\nTiene que cumplir estos ejemplos:\n" + "\n".join(f"- {e}" for e in ejemplos)
 

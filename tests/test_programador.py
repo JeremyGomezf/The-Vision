@@ -38,33 +38,55 @@ class Ejemplos(unittest.TestCase):
             with self.subTest(respuesta=respuesta[:40]):
                 self.assertEqual(leer_ejemplos(respuesta), [])
 
+    def test_descarta_lo_que_un_programa_bueno_no_cumpliria(self):
+        base, filas = "Pedido: lee notas.csv y dime si pasa cada alumno", {"alumno,nota", "Ana,9", "Luis,7"}
+        for entrada, debe, queda in (
+            (["alumno,nota", "Ana,9", "Luis,7"], ["9", "7"], ([], ["9", "7"])),  # es lo que ya tiene el archivo
+            (["alumno,nota", "Eva,3"], ["3"], None), (["Eva,3"], ["3"], None),  # son otras filas
+            (["Ana"], ["9"], (["Ana"], ["9"])),  # el programa pregunta de quién
+            (["Eva"], ["Not found", "Eva", "pasa"], (["Eva"], ["Eva", "pasa"])), (["Eva"], ["Error", "0.6..."], None),  # se inventa los mensajes
+        ):
+            with self.subTest(entrada=entrada, debe=debe):
+                ejemplo = programador._creible(Ejemplo(tuple(entrada), tuple(debe)), base, filas)
+                self.assertEqual(ejemplo, queda and Ejemplo(*map(tuple, queda)))
+        suma = Ejemplo(("1,5", "2"), ("3.5",))
+        self.assertEqual(programador._creible(suma, "Pedido: una calculadora", set()), suma)
+
     def test_no_mas_de_tres(self):
         self.assertEqual(len(leer_ejemplos(json.dumps(SUMA * 5))), 3)
 
 
-class Codigo(unittest.TestCase):
-    def test_extrae_el_bloque_mas_largo(self):
-        respuesta = f"Instala nada:\n```\npip\n```\n{bloque('print(1)  # programa')}\nListo"
-        self.assertEqual(programador.extraer_codigo(respuesta), "print(1)  # programa\n")
-
-    def test_acepta_las_formas_en_que_responden_los_modelos(self):
-        for respuesta in (
-            "print(1)", "```python\nprint(1)", "```python\nprint(1)```", "``` python\nprint(1)\n```",
-            '```python title="p.py"\nprint(1)\n```', "```python:p.py\nprint(1)\n```", "Va: ```py\nprint(1)\n```",
-            "Usa ```esto``` así:\n```python\nprint(1)\n```\nListo",
+class Pedidos(ConCarpeta):
+    def test_entiende_cuando_le_piden_un_programa(self):
+        for frase, archivo in (
+            ("Hazme un juego de adivinar un número.", "juego_adivinar_numero.py"),
+            ("¿Me puedes hacer un programa en Python que convierta dólares a euros?", "convierta_dolares_euros.py"),
+            ("Quiero que crees un script para renombrar fotos", "script_renombrar_fotos.py"),
+            ("Prográmame una calculadora", "calculadora.py"), ("crea un programa", "programa.py"),
+            ("Hazme una lista de tareas en la consola donde pueda agregar y borrar", "lista_tareas_agregar.py"),
         ):
-            with self.subTest(respuesta=respuesta):
-                self.assertEqual(programador.extraer_codigo(respuesta), "print(1)\n")
+            with self.subTest(frase):
+                self.assertEqual(programador.archivo_para(frase), archivo)
 
-    def test_no_corta_un_programa_que_escribe_markdown(self):
-        codigo = "print('```python')\nprint('```')"
-        self.assertEqual(programador.extraer_codigo(bloque(codigo)), codigo + "\n")
+    def test_lo_demas_no_es_un_programa(self):
+        for frase in (
+            "crea un archivo con mi lista", "escribe un poema", "¿qué programa me recomiendas?", "programa", "",
+            "hazme un resumen de las listas en python", "hazme una tabla de la consola de git", "¿qué es la consola?",
+        ):
+            with self.subTest(frase):
+                self.assertIsNone(programador.archivo_para(frase))
+
+    def test_no_pisa_uno_que_ya_existe(self):
+        self.archivo("", "calculadora.py")
+        self.assertEqual(programador.archivo_para("hazme una calculadora"), "calculadora_2.py")
 
 
 class Crear(ConCarpeta):
-    def crear(self, *versiones, ejemplos="[]", permisos=None, pedido="algo"):
+    def crear(self, *versiones, ejemplos="[]", permisos=None, pedido="algo", plan="plan"):
         """La primera versión pasa la revisión; las demás son correcciones. Al final «prueba» la persona."""
-        respuestas = ["plan", ejemplos if isinstance(ejemplos, str) else json.dumps(ejemplos)]
+        respuestas = [plan]
+        if ejemplos is not None:  # None: no debe ni pedirlos
+            respuestas.append(ejemplos if isinstance(ejemplos, str) else json.dumps(ejemplos))
         respuestas += [bloque(versiones[0]), "APROBADO", *(bloque(v) for v in versiones[1:])]
         self.permisos = permisos or Permisos()
         self.avisos = []
@@ -103,6 +125,29 @@ class Crear(ConCarpeta):
         self.assertIn("Terminó sin errores", final)
         self.assertEqual(self.correr.call_count, 1)
 
+    def test_con_azar_no_hay_ejemplos_que_valgan(self):
+        final = self.crear("print('ya')", ejemplos=None, pedido="un juego", plan="1. Elige un número al azar.")
+        self.assertIn("Terminó sin errores", final)
+        self.assertNotIn("probar_con_ejemplos", self.permisos.nombres)
+
+    def test_ve_como_son_los_archivos_que_nombra_el_pedido(self):
+        self.archivo("alumno,nota\nAna,9\n" + "x" * 5000, "clase/notas.csv")
+        self.archivo("otra cosa", "privado.txt")
+        self.crear("print('ya')", pedido="un programa que lea notas.csv")
+        for llamada in self.chat.call_args_list:  # quien planifica, quien propone ejemplos, quien programa y quien revisa
+            texto = llamada.args[1][-1]["content"]
+            self.assertRegex(texto, r"clase/notas\.csv ya existe[\s\S]*alumno,nota\nAna,9")
+            self.assertLess(len(texto), 2000)
+            self.assertNotIn("otra cosa", texto)
+
+    def test_lo_que_tiene_el_archivo_no_se_escribe_con_el_teclado(self):
+        self.archivo("Ana,8\nLuis,6\n", "notas.csv")
+        ejemplos = [
+            {"entrada": ["Ana,8", "Luis,6"], "debe_mostrar": ["7"]}, {"entrada": ["Eva,1", "Leo,2"], "debe_mostrar": ["1.5"]},
+        ]
+        self.assertIn("Cumplió los ejemplos (1)", self.crear("print(7)", ejemplos=ejemplos, pedido="un programa que lea notas.csv"))
+        self.assertEqual(self.permisos.pedidos[0][1], {"ejemplo 1": "sin escribir nada, muestra «7»"})
+
     def test_un_menu_que_espera_mas_datos_cumple(self):
         menu = "while True:\n    print('doble:', int(input('> ')) * 2)"
         self.crear(menu, "x", "x", ejemplos=[{"entrada": ["4"], "debe_mostrar": ["8"]}])
@@ -118,8 +163,14 @@ class Crear(ConCarpeta):
         self.assertIn("vacío", self.ultimo_pedido())
 
     def test_se_rinde_tras_tres_versiones(self):
-        self.assertIn("3 intentos", self.crear("1/0", "2/0", "3/0"))
+        final = self.crear("1/0", "2/0", "3/0")
+        self.assertIn("3 intentos. Lo último quedó en p.py", final)
         self.assertEqual(self.correr.call_count, 3)
+
+    def test_si_no_quedo_nada_guardado_no_lo_dice(self):
+        final = self.crear("(", "((", "(((")
+        self.assertIn("3 intentos", final)
+        self.assertNotIn("quedó", final)
 
     def test_se_detiene_si_repite_el_codigo(self):
         self.assertIn("repitió", self.crear("1/0", "1/0"))

@@ -1,11 +1,13 @@
 import json
 import os
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from apoyo import ConCarpeta, Permisos, no, si
 from vision import config, ejecucion, herramientas
 from vision.herramientas import SIN_PERMISO
+from vision.texto import normalizar
 
 
 class ConHerramientas(ConCarpeta):
@@ -57,7 +59,7 @@ class Rutas(ConHerramientas):
             with self.subTest(nombre=nombre):
                 self.assertTrue(self.usar("leer", archivo=nombre).startswith("error"))
                 self.assertTrue(self.usar("escribir", archivo=nombre, contenido="x").startswith("error"))
-        self.assertEqual(self.usar("listar"), "a.txt")
+        self.assertEqual(herramientas.nombres(), ["a.txt"])
         self.assertIn("no está", self.usar("buscar", texto="permitido"))
 
     def test_no_sigue_enlaces_que_salen(self):
@@ -76,23 +78,67 @@ class Rutas(ConHerramientas):
             self.assertIn("fuera de la carpeta", self.usar("leer", archivo="enlace/s.txt"))
             self.assertIn("fuera de la carpeta", self.usar("escribir", archivo="enlace/n.txt", contenido="x"))
             self.assertIn("no está", self.usar("buscar", texto="clave"))
-            self.assertEqual(self.usar("listar"), "(vacía)")
+            self.assertEqual(herramientas.nombres(), [])
 
     def test_entiende_el_nombre_de_la_carpeta(self):
         trabajo = self.carpeta / "trabajo"
         trabajo.mkdir()
         with patch.object(config, "TRABAJO", trabajo):
             self.usar("escribir", archivo="trabajo/a.txt", contenido="x")
-            self.assertEqual(self.usar("listar"), "a.txt")
+            self.assertEqual(herramientas.nombres(), ["a.txt"])
 
 
 class Mirar(ConHerramientas):
     def test_listar(self):
-        self.assertEqual(self.usar("listar"), "(vacía)")
+        self.assertEqual(herramientas.nombres(), [])
         self.archivo("", "b/c.txt")
         self.archivo("", "a.txt")
-        self.assertEqual(self.usar("listar"), "a.txt\nb/\nb/c.txt")
-        self.assertEqual(self.usar("listar", carpeta="b"), "b/c.txt")
+        self.assertEqual(herramientas.nombres(), ["a.txt", "b/", "b/c.txt"])
+        self.archivo("x" * 3000, "b/c.txt")
+        self.assertRegex(self.usar("listar"), r"^a\.txt — 0 bytes, \d{4}-\d\d-\d\d \d\d:\d\d\nb/\nb/c\.txt — 2\.9 KB, .+$")
+        self.archivo("pan", "a.txt")  # con «0.0 KB» decía que todos pesaban lo mismo
+        self.assertIn("a.txt — 3 bytes", self.usar("listar"))
+        self.assertRegex(self.usar("listar", carpeta="b"), r"^b/c\.txt — [^\n]+$")
+
+    def test_encuentra_lo_que_le_piden_abrir(self):
+        """«Abre el documento» abría el manual de VLC, que se llama Documentation."""
+        rutas = {n: self.archivo("x", f"trabajo/{n}") for n in ("gastos.xlsx", "agua.pptx", "carta_renuncia.docx", "notas_reunion.txt", "juego.py")}
+        rutas |= {n: self.archivo("x", f"documentos/{n}") for n in ("guias/redes.md", "redes.pdf")}
+        for i, ruta in enumerate(rutas.values()):
+            os.utime(ruta, (i + 1e9, i + 1e9))
+        ultimo = rutas["gastos.xlsx"]
+
+        def encontrar(nombre):
+            if normalizar(nombre).split()[-1] not in ("word", "excel", "calculadora"):
+                raise ValueError(nombre)
+
+        with patch.object(config, "TRABAJO", self.carpeta / "trabajo"), patch.object(config, "DOCUMENTOS", self.carpeta / "documentos"), \
+                patch.object(herramientas.computadora, "encontrar", encontrar):
+            for pedido, esperado in (
+                ("ábrelo", "gastos.xlsx"), ("¿Puedes abrirlo?", "gastos.xlsx"), ("abre eso", "gastos.xlsx"), ("ábreme el excel", "gastos.xlsx"),
+                ("abre la presentación", "agua.pptx"), ("Abre la presentación del agua", "agua.pptx"), ("abre la presentación de los perros", None),
+                ("abre carta_renuncia.docx", "carta_renuncia.docx"), ("abre la carta", "carta_renuncia.docx"), ("abre el archivo de notas", "notas_reunion.txt"),
+                ("abre el documento", "redes.pdf"), ("abre el documento de la renuncia", "carta_renuncia.docx"), ("abre redes.pdf", "redes.pdf"),
+                ("abre la guía", "redes.md"), ("abre el juego", "juego.py"), ("abre word", None), ("abre la calculadora", None), ("abre", None),
+                ("¿cómo abro un archivo?", None), ("abre facebook", None), ("abre la", "gastos.xlsx"), ("abre el que hiciste", "gastos.xlsx"),
+                ("abre el último archivo que hiciste", "gastos.xlsx"), ("abre la última presentación", "agua.pptx"),
+            ):
+                with self.subTest(pedido):
+                    encontrado = herramientas.para_abrir(pedido, ultimo)
+                    self.assertEqual(encontrado and encontrado.name, esperado)
+            self.assertIsNone(herramientas.para_abrir("ábrelo"))
+            self.assertEqual(herramientas.para_abrir("Abre el último archivo que hiciste").name, "redes.pdf")  # al empezar, el más reciente
+
+    def test_dice_que_hay_sin_pasar_por_el_modelo(self):
+        self.assertEqual(herramientas.lista_directa("¿Qué archivos hay en la carpeta de trabajo?"), "La carpeta de trabajo está vacía.")
+        self.archivo("x", "a.txt")
+        self.assertEqual(herramientas.lista_directa("muéstrame mis archivos"), "Hay un archivo: a.txt.")
+        for i in range(11):
+            self.archivo("x", f"notas/b{i:02}.txt")
+        dicho = herramientas.lista_directa("¿Qué hay en tu carpeta?")
+        self.assertTrue(dicho.startswith("Hay 12 archivos: a.txt, notas/b00.txt, ") and dicho.endswith(" y 2 más."), dicho)
+        for otra in "¿Qué hay de nuevo?", "¿Qué archivos hay que entregar?", "¿Qué hay en la carpeta descargas?", "¿Qué tengo?":
+            self.assertIsNone(herramientas.lista_directa(otra))
 
     def test_leer_por_partes_llega_a_todo(self):
         lineas = [f"línea {i} " + "x" * 80 for i in range(1, 301)]
@@ -116,9 +162,10 @@ class Mirar(ConHerramientas):
     def test_buscar_sin_tildes(self):
         self.archivo("Hola\nTeléfono: 099", "x/contactos.txt")
         (self.carpeta / "foto.png").write_bytes(b"telefono\0")
+        self.usar("escribir", archivo="agenda.docx", contenido="# Agenda\nTeléfono de Ana")
         self.assertEqual(
             self.usar("buscar", texto="TELEFONO"),
-            "x/contactos.txt:2: Teléfono: 099\n[no pude mirar dentro de foto.png]",
+            "agenda.docx:2: Teléfono de Ana\nx/contactos.txt:2: Teléfono: 099\n[no pude mirar dentro de foto.png]",
         )
         self.archivo("eco\n" * 90, "eco.txt")
         self.assertIn("hay más", self.usar("buscar", texto="eco"))
@@ -134,7 +181,7 @@ class Cambiar(ConHerramientas):
         ):
             with self.subTest(nombre):
                 self.assertEqual(self.usar(nombre, no, **argumentos), SIN_PERMISO)
-                self.assertEqual(self.usar("listar"), "a.txt")
+                self.assertEqual(herramientas.nombres(), ["a.txt"])
                 self.assertEqual(self.leido("a.txt"), "uno")
 
     def test_reemplazar_conserva_el_resto(self):
@@ -144,6 +191,25 @@ class Cambiar(ConHerramientas):
                 (self.carpeta / "c.ini").write_bytes(original)
                 self.usar("reemplazar", archivo="c.ini", antes="puerto=8080", despues="puerto=9090")
                 self.assertEqual((self.carpeta / "c.ini").read_bytes(), original.replace(b"8080", b"9090"))
+
+    def test_entiende_los_saltos_de_linea_con_barra(self):
+        """Pidió cambiar «ana\\nluis», con la barra y la ene, y no lo encontraba."""
+        for archivo, original, antes, despues, queda in (
+            ("lista.txt", "ana\nluis\n", "ana\\nluis", "ANA\\nLUIS", "ANA\nLUIS\n"),
+            ("a.py", 'print("a\\nb")\n', '"a\\nb"', '"a\\nc"', 'print("a\\nc")\n'),  # en un programa sí van así
+        ):
+            with self.subTest(archivo):
+                self.archivo(original, archivo)
+                self.usar("reemplazar", archivo=archivo, antes=antes, despues=despues)
+                self.assertEqual((self.carpeta / archivo).read_text(encoding="utf-8"), queda)
+
+    def test_quitar_un_renglon_no_deja_un_hueco(self):
+        """«Quita la leche» dejaba vacío el primer renglón, y en una tabla la partía en dos."""
+        for quita, queda in ("leche", "pan\nté\n"), ("pan", "leche\nté\n"), ("té", "leche\npan\n"), ("leche\n", "pan\nté\n"), ("che", "le\npan\nté\n"):
+            with self.subTest(quita):
+                self.archivo("leche\npan\nté\n", "lista.txt")
+                self.usar("reemplazar", archivo="lista.txt", antes=quita, despues="")
+                self.assertEqual((self.carpeta / "lista.txt").read_text(encoding="utf-8"), queda)
 
     def test_un_cambio_imposible_no_molesta_a_la_persona(self):
         self.archivo("color = rojo\ncolor = azul\n", "a.txt")
@@ -158,6 +224,63 @@ class Cambiar(ConHerramientas):
         self.assertIn("faltan datos: contenido", self.usar("escribir", permisos, archivo="a.txt"))
         self.assertEqual(permisos.pedidos, [])
 
+    def test_un_word_propio_se_puede_corregir(self):
+        self.usar("escribir", archivo="informe.docx", contenido="# Redes\n**TCP** confirma cada paquete.")
+        self.assertEqual(self.usar("leer", archivo="informe.docx"), "# Redes\n**TCP** confirma cada paquete.")
+        vistos = []
+        cambio = {"archivo": "informe.docx", "antes": "cada paquete", "despues": "lo que llega"}
+        self.usar("reemplazar", lambda _, detalle: vistos.append(detalle) or True, **cambio)
+        self.assertIn("+**TCP** confirma lo que llega.", vistos[0]["cambios"])
+        with zipfile.ZipFile(self.carpeta / "informe.docx") as documento:
+            self.assertIn("confirma lo que llega.", documento.read("word/document.xml").decode())
+        self.usar("restaurar", archivo="informe.docx")
+        self.assertIn("cada paquete", self.usar("leer", archivo="informe.docx"))
+
+    def test_un_word_de_la_persona_no_se_toca(self):
+        self.usar("escribir", archivo="tesis.docx", contenido="Hola")
+        with zipfile.ZipFile(self.carpeta / "tesis.docx") as documento:
+            partes = {n: documento.read(n) for n in documento.namelist() if n != "vision.md"}
+        with zipfile.ZipFile(self.carpeta / "tesis.docx", "w") as documento:  # así queda cuando se guarda con Word
+            for nombre, contenido in partes.items():
+                documento.writestr(nombre, contenido)
+        antes, permisos = (self.carpeta / "tesis.docx").read_bytes(), Permisos()
+        self.assertEqual(self.usar("leer", archivo="tesis.docx"), "Hola")
+        for resultado in (
+            self.usar("escribir", permisos, archivo="tesis.docx", contenido="x"),
+            self.usar("reemplazar", permisos, archivo="tesis.docx", antes="Hola", despues="x"),
+        ):
+            self.assertIn("perdería su formato", resultado)
+        self.assertEqual((permisos.pedidos, (self.carpeta / "tesis.docx").read_bytes()), ([], antes))
+
+    def test_lo_que_se_va_a_leer_no_lleva_ordenes_de_latex(self):
+        formula = r"El área es $\pi r^2$."
+        for archivo, esperado in ("guia.md", "El área es πr²."), ("Tarea.DOCX", "El área es πr²."), ("area.py", formula):
+            with self.subTest(archivo):
+                self.usar("escribir", archivo=archivo, contenido=formula)
+                self.assertEqual(self.usar("leer", archivo=archivo), esperado)
+        self.usar("reemplazar", archivo="guia.md", antes=r"$\pi r^2$", despues=r"$\frac{b \times h}{2}$")
+        self.assertEqual(self.usar("leer", archivo="guia.md"), "El área es b × h / 2.")
+
+    def test_no_crea_archivos_que_no_abririan(self):
+        permisos = Permisos()
+        for archivo, mejor in (("informe.pdf", ".docx"), ("notas.XLS", ".xlsx"), ("logo.png", ".svg")):
+            with self.subTest(archivo):
+                self.assertIn(f"usa {mejor}", self.usar("escribir", permisos, archivo=archivo, contenido="x"))
+        self.assertEqual((permisos.pedidos, herramientas.nombres()), ([], []))
+
+    def test_hace_archivos_de_office_y_cuenta_lo_que_dieron_las_cuentas(self):
+        tabla = "| Gasto | Monto |\n|---|---|\n| Luz | 20 |\n| Agua | 10 |\n| Total | 99 |"
+        self.assertTrue(self.usar("escribir", archivo="gastos.xlsx", contenido=tabla).endswith("| Total | =SUM(B2:B3) → 30 |"))
+        self.assertTrue(self.usar("reemplazar", archivo="gastos.xlsx", antes="Luz | 20", despues="Luz | 25").endswith("→ 35 |"))
+        self.usar("escribir", archivo="agua.pptx", contenido="# El agua\n## $H_2O$\n- Vida")
+        self.assertEqual(self.usar("leer", archivo="agua.pptx"), "# El agua\n## H₂O\n- Vida")
+        with zipfile.ZipFile(config.TRABAJO / "agua.pptx") as archivo:  # la persona lo guarda desde PowerPoint
+            partes = {parte: archivo.read(parte) for parte in archivo.namelist() if parte != "vision.md"}
+        with zipfile.ZipFile(config.TRABAJO / "agua.pptx", "w") as archivo:
+            for parte, contenido in partes.items():
+                archivo.writestr(parte, contenido)
+        self.assertIn("perdería su formato", self.usar("escribir", archivo="agua.pptx", contenido="# Otra"))
+
     def test_restaurar_deshace_y_rehace(self):
         self.usar("escribir", archivo="a.txt", contenido="uno")
         self.usar("escribir", archivo="a.txt", contenido="dos")
@@ -166,7 +289,7 @@ class Cambiar(ConHerramientas):
         self.usar("restaurar", archivo="a.txt")
         self.assertEqual(self.leido("a.txt"), "dos")
         self.usar("borrar", archivo="a.txt")
-        self.assertEqual(self.usar("listar"), "(vacía)")
+        self.assertEqual(herramientas.nombres(), [])
         self.usar("restaurar", archivo="a.txt")
         self.assertEqual(self.leido("a.txt"), "dos")
 
@@ -202,6 +325,30 @@ class Cambiar(ConHerramientas):
         self.assertEqual(self.usar("mover", origen="a.txt", destino="viejos"), "movido a.txt a viejos/a.txt")
         self.usar("mover", origen="viejos/a.txt", destino="nuevo/sub/c.txt")
         self.assertEqual(self.leido("nuevo/sub/c.txt"), "x")
+
+    def test_copiar(self):
+        permisos = Permisos()
+        self.archivo("x", "a.docx")
+        self.assertEqual(self.usar("copiar", permisos, origen="a.docx", destino="copias/"), "copiado a.docx a copias/a.docx")
+        self.assertEqual(permisos.pedidos, [("copiar", {"origen": "a.docx", "destino": "copias/a.docx"})])
+        self.assertEqual((self.leido("a.docx"), self.leido("copias/a.docx")), ("x", "x"))
+        self.assertIn("ya existe", self.usar("copiar", origen="a.docx", destino="copias"))
+
+    def test_carpetas(self):
+        permisos = Permisos()
+        self.archivo("x", "a.txt")
+        self.assertEqual(self.usar("crear_carpeta", permisos, carpeta="universidad/redes"), "creada la carpeta universidad/redes")
+        self.assertEqual(self.usar("mover", origen="a.txt", destino="universidad"), "movido a.txt a universidad/a.txt")
+        self.assertIn("ya existe", self.usar("crear_carpeta", permisos, carpeta="universidad"))
+        for nombre in "universidad", ".":  # solo borra las vacías, y nunca la de trabajo
+            self.assertIn("no está vacía", self.usar("borrar", permisos, archivo=nombre))
+        self.assertEqual(self.usar("borrar", permisos, archivo="universidad/redes"), "borrada la carpeta universidad/redes")
+        self.assertEqual(permisos.pedidos, [
+            ("crear_carpeta", {"carpeta": "universidad/redes"}), ("borrar", {"archivo": "universidad/redes"}),
+        ])
+        self.usar("borrar", archivo="universidad/a.txt"), self.usar("borrar", archivo="universidad")
+        self.assertIn("no está vacía", self.usar("borrar", archivo="."))
+        self.assertTrue(self.carpeta.is_dir())
 
     def test_acepta_un_json_sin_convertir(self):
         self.usar("escribir", archivo="a.json", contenido={"ñ": [1]})
@@ -243,7 +390,7 @@ class LoQueVeLaPersona(ConHerramientas):
         self.usar("borrar", no, archivo="ñ.txt")
         self.usar("leer", archivo="ñ.txt")
         lineas = self.leido(".vision/registro.jsonl").splitlines()
-        apuntes = [(a["accion"], a["archivo"], a["permitido"]) for a in map(json.loads, lineas)]
+        apuntes = [(a["accion"], a["sobre"], a["permitido"]) for a in map(json.loads, lineas)]
         self.assertEqual(apuntes, [("escribir", "ñ.txt", True), ("borrar", "ñ.txt", False)])
 
     def test_si_no_se_puede_anotar_no_lo_hace(self):
@@ -255,7 +402,38 @@ class LoQueVeLaPersona(ConHerramientas):
 class Catalogo(unittest.TestCase):
     def test_todo_lo_que_cambia_algo_pide_permiso(self):
         libres = {n for n, h in herramientas.HERRAMIENTAS.items() if not h.pide_permiso}
-        self.assertEqual(libres, {"listar", "leer", "buscar", "calcular"})
+        self.assertEqual(libres - {"sonido", "brillo", "hora_en", "estado_pc"}, {"listar", "leer", "buscar", "calcular"})
+
+    def test_cada_permiso_se_pregunta_en_palabras(self):
+        con_permiso = {n for n, h in herramientas.HERRAMIENTAS.items() if h.pide_permiso}
+        self.assertLessEqual(con_permiso, set(herramientas.EN_PALABRAS))
+        self.assertEqual(herramientas.en_palabras("mover", {"origen": "a.txt", "destino": "b/"}), "mover a.txt a b/")
+
+    def test_cuenta_lo_que_hizo_con_palabras_de_todos(self):
+        for accion, datos, resultado, dice in (
+            ("leer", {"archivo": "a.txt"}, "leche\npan", "leí a.txt"),
+            ("listar", {}, "a.txt — 90 bytes, 2026-12-25 10:00", "miré qué hay en la carpeta"),
+            ("escribir", {"archivo": "a.txt"}, "guardado a.txt (4 caracteres)", "guardado a.txt (4 caracteres)"),
+            ("borrar", {"archivo": "a.txt"}, SIN_PERMISO, "no me diste permiso para borrar a.txt"),
+            ("borrar", {"archivo": "a.txt"}, "error: no existe", "no pude borrar a.txt: no existe"),
+            ("volar", {}, "error: no existe la herramienta volar", "no pude volar: no existe la herramienta volar"),
+            ("calcular", {}, "1 + 1 = 2\notra línea\x1b", "1 + 1 = 2"),
+        ):
+            with self.subTest(accion, resultado=resultado):
+                self.assertEqual(herramientas.contar(accion, datos, resultado), dice)
+
+    def test_que_archivo_queda_despues_de_cada_permiso(self):
+        trabajo = config.TRABAJO.resolve()
+        for accion, datos, ruta in (
+            ("escribir", {"archivo": "a.txt"}, trabajo / "a.txt"),
+            ("mover", {"origen": "a.txt", "destino": "b/a.txt"}, trabajo / "b" / "a.txt"),
+            ("copiar", {"origen": "a.txt", "destino": "b/a.txt"}, trabajo / "b" / "a.txt"),
+            ("guardar_guia", {"archivo": "documentos/guias/redes.docx"}, config.DOCUMENTOS / "guias" / "redes.docx"),
+            ("borrar", {"archivo": "a.txt"}, None),
+            ("abrir", {"nombre": "Word"}, None),
+        ):
+            with self.subTest(accion):
+                self.assertEqual(herramientas.ruta_de(accion, datos), ruta)
 
     def test_el_esquema_coincide_con_las_funciones(self):
         for esquema in herramientas.esquemas():

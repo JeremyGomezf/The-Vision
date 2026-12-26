@@ -2,13 +2,17 @@
 import ast
 import codecs
 import contextlib
+import ctypes
+import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from pathlib import Path
 
 from . import config
 
@@ -16,6 +20,10 @@ LIMITE_EN_VIVO = 300  # segundos: la persona está mirando y puede detenerlo con
 LIMITE_DE_PRUEBA = 15  # con datos de ejemplo no hay que esperar a nadie
 LIMITE_CARACTERES = 200_000  # frena un programa que imprime sin parar
 LIMITE_CARACTERES_EN_VIVO = 5_000_000  # un juego de consola redibuja mucho y no está dañado
+
+PYTHON = re.sub(r"pythonw(\.exe)?$", r"python\1", sys.executable)  # pythonw no tiene consola
+SIN_VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+EN_OTRA_CONSOLA = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
 
 # Lo que Python necesita para funcionar. El resto no se pasa: ahí suele haber claves y contraseñas.
 VARIABLES_PERMITIDAS = set(
@@ -30,6 +38,14 @@ class Ejecucion:
     salida: str
     fallo: str = ""  # vacío si terminó bien
     cancelada: bool = False  # la cortó Ctrl+C, o el límite mientras la persona lo usaba: no prueba que esté mal
+
+
+# `app` cambia estas dos cosas, porque una ventana no tiene consola ni Ctrl+C.
+consola_aparte = False
+
+
+def revisar():
+    """Se llama a cada rato mientras un programa corre: puede lanzar KeyboardInterrupt para detenerlo."""
 
 
 def mostrar_en_consola(texto):
@@ -47,11 +63,50 @@ def _entorno():
     return entorno
 
 
-def _terminar(proceso):
-    if os.name == "nt":  # /T cierra también los programas que haya abierto
-        subprocess.run(["taskkill", "/PID", str(proceso.pid), "/T", "/F"], capture_output=True)
-    proceso.kill()
+class _Limites(ctypes.Structure):
+    """JOBOBJECT_EXTENDED_LIMIT_INFORMATION. Aquí solo se usa `opciones`."""
+
+    _fields_ = [("tiempos", ctypes.c_int64 * 2), ("opciones", ctypes.c_uint32), ("memoria", ctypes.c_size_t * 2),
+                ("procesos", ctypes.c_uint32), ("afinidad", ctypes.c_size_t), ("prioridad", ctypes.c_uint32 * 2),
+                ("contadores", ctypes.c_uint64 * 6), ("topes", ctypes.c_size_t * 4)]
+
+
+def _limitar(grupo, opciones):
+    limites = _Limites(opciones=opciones)
+    ctypes.windll.kernel32.SetInformationJobObject(grupo, 9, ctypes.byref(limites), ctypes.sizeof(limites))
+
+
+def abrir(orden, **opciones):
+    """Abre un programa en su propio grupo, que incluye todo lo que ese programa abra después.
+
+    Cerrarlos uno por uno (con «taskkill /T») a veces no alcanzaba al que se abría en ese instante, y quedaba
+    corriendo solo para siempre. Además, si The Vision se cierra de golpe, Windows cierra el grupo.
+    """
+    proceso = subprocess.Popen(orden, **opciones)
+    proceso.grupo = None
+    if os.name == "nt":
+        nucleo = ctypes.windll.kernel32
+        grupo = ctypes.c_void_p(nucleo.CreateJobObjectW(None, None))
+        _limitar(grupo, 0x2000)  # cerrar todos cuando se suelte el grupo
+        if nucleo.AssignProcessToJobObject(grupo, ctypes.c_void_p(int(proceso._handle))):
+            proceso.grupo = grupo
+    return proceso
+
+
+def terminar(proceso):
+    if proceso.grupo:
+        ctypes.windll.kernel32.TerminateJobObject(proceso.grupo, 1)
+    else:
+        proceso.kill()
     proceso.wait()
+
+
+def soltar(proceso):
+    """Terminó solo: lo que haya dejado abierto, como una página en el navegador, sigue abierto."""
+    if proceso.grupo:
+        _limitar(proceso.grupo, 0)
+        ctypes.windll.kernel32.CloseHandle(proceso.grupo)
+        proceso.grupo = None
 
 
 def correr(ruta, entrada=None, mostrar=mostrar_en_consola):
@@ -61,13 +116,15 @@ def correr(ruta, entrada=None, mostrar=mostrar_en_consola):
     Con `entrada`, recibe ese texto como si lo hubieras escrito y no muestra nada.
     """
     en_vivo = entrada is None
+    if en_vivo and consola_aparte:
+        return _en_su_consola(ruta)
     limite = LIMITE_EN_VIVO if en_vivo else LIMITE_DE_PRUEBA
     maximo = LIMITE_CARACTERES_EN_VIVO if en_vivo else LIMITE_CARACTERES
-    proceso = subprocess.Popen(
-        [sys.executable, "-u", str(ruta)],
+    proceso = abrir(
+        [PYTHON, "-u", str(ruta)],
         cwd=config.TRABAJO, env=_entorno(), stdin=None if en_vivo else subprocess.PIPE,
         # Juntas: la pregunta de input() y los errores salen en orden y ninguno se pierde.
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=0 if en_vivo else SIN_VENTANA,
     )
     trozos, total = [], 0
 
@@ -95,6 +152,7 @@ def correr(ruta, entrada=None, mostrar=mostrar_en_consola):
     fin = time.monotonic() + limite
     try:
         while not fallo:
+            revisar()
             try:
                 codigo = proceso.wait(timeout=0.1)
                 fallo = f"terminó con error (código {codigo})" if codigo else ""
@@ -109,11 +167,44 @@ def correr(ruta, entrada=None, mostrar=mostrar_en_consola):
         fallo, cancelada = "se detuvo con Ctrl+C", True
     finally:
         if proceso.poll() is None:
-            _terminar(proceso)
+            terminar(proceso)
+        soltar(proceso)
         lector.join(timeout=2)
         if not lector.is_alive():
             proceso.stdout.close()
     return Ejecucion("".join(trozos), fallo, cancelada)
+
+
+def _en_su_consola(ruta):
+    """Abre una consola nueva que hace allí lo mismo que `correr`, y lee el resultado que deja en un archivo."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as carpeta:
+        informe = Path(carpeta, "informe.json")
+        proceso = abrir(
+            [PYTHON, "-m", "vision.ejecucion", str(ruta), str(informe)], cwd=config.RAIZ, creationflags=EN_OTRA_CONSOLA
+        )
+        try:
+            while not informe.exists():
+                revisar()
+                time.sleep(0.1)
+                if proceso.poll() is not None and not informe.exists():
+                    terminar(proceso)  # el programa podía seguir aunque su consola ya no esté
+                    return Ejecucion("", "se detuvo: cerraste su consola", True)
+        except KeyboardInterrupt:
+            terminar(proceso)
+            return Ejecucion("", "se detuvo", True)
+        finally:
+            soltar(proceso)
+        return Ejecucion(**json.loads(informe.read_text(encoding="utf-8")))
+
+
+def _atender_consola(ruta, informe):
+    """Lo que corre dentro de la consola nueva. Queda abierta para poder leer lo último que mostró."""
+    resultado = correr(ruta)
+    borrador = Path(f"{informe}.borrador")
+    borrador.write_text(json.dumps(asdict(resultado)), encoding="utf-8")
+    borrador.replace(informe)  # aparece de golpe y completo
+    with contextlib.suppress(EOFError, KeyboardInterrupt):
+        input(f"\n[{resultado.fallo or 'terminó'}] Pulsa Enter para cerrar. ")
 
 
 # Lo que conviene saber antes de aprobar: (aviso, nombres que lo delatan)
@@ -230,3 +321,7 @@ def riesgos(codigo, carpeta=None):
         nombres = sorted(ruta.relative_to(carpeta).as_posix() for ruta in importados)
         avisos.append(f"también ejecuta {', '.join(nombres)}")
     return avisos
+
+
+if __name__ == "__main__":
+    _atender_consola(*sys.argv[1:])

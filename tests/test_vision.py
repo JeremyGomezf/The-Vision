@@ -1,6 +1,8 @@
 import io
+import json
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
@@ -62,6 +64,36 @@ class Pruebas(unittest.TestCase):
             mensaje = ollama.chat("m", [], al_token=pedazos.append)
         self.assertEqual(pedazos, ["Ho", "la"])
         self.assertEqual(mensaje["content"], "Hola")
+
+    def test_rescata_lo_que_pidio_mientras_pensaba(self):
+        pensado = (
+            'Tengo que verlo. call:leer{archivo:<|"|>a.txt<|"|>,desde:3}<tool_call|>'
+            'call:escribir{archivo:<|"|>b.json<|"|>,contenido:<|"|>{"x": {"y": 1}}\n<|"|>}<tool_call|><|tool_response>'
+        )
+        falso = io.BytesIO(json.dumps({"message": {"thinking": pensado}}).encode() + b'\n{"done": true}\n')
+        with patch("urllib.request.urlopen", return_value=falso):
+            mensaje = ollama.chat("m", [], al_token=lambda _: None)
+        self.assertEqual([c["function"] for c in mensaje["tool_calls"]], [
+            {"name": "leer", "arguments": {"archivo": "a.txt", "desde": "3"}},
+            {"name": "escribir", "arguments": {"archivo": "b.json", "contenido": '{"x": {"y": 1}}\n'}},
+        ])
+        self.assertEqual(mensaje["thinking"], "Tengo que verlo.")
+
+    def test_si_el_motor_se_cayo_lo_pide_otra_vez(self):
+        def falla(detalle):
+            return urllib.error.HTTPError("", 500, "", {}, io.BytesIO(detalle))
+
+        bien = io.BytesIO(b'{"message": {"content": "Hola"}}\n')
+        caido = b'{"error": "Post \\"http://127.0.0.1:58336/tokenize\\": dial tcp 127.0.0.1:58336: connectex: refused"}'
+        with patch("urllib.request.urlopen", side_effect=[falla(caido), bien]):
+            self.assertEqual(ollama.chat("m", [], al_token=lambda _: None)["content"], "Hola")
+        for respuestas in ([falla(caido), falla(caido)], [falla(b"model requires more system memory")]):
+            with (
+                patch("urllib.request.urlopen", side_effect=respuestas) as pedido,
+                self.assertRaisesRegex(ollama.ErrorModelo, "respondió 500"),
+            ):
+                ollama.chat("m", [])
+            self.assertEqual(pedido.call_count, len(respuestas))
 
     def test_busqueda_en_documentos(self):
         def falso(textos):

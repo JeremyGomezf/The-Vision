@@ -10,8 +10,12 @@ documentos -> `lector.py` (texto por páginas) -> `rag.py` (trozos y vectores en
 | ollama.py, rag.py | hablar con Ollama; índice de documentos y búsqueda | Adrian y Donovan |
 | lector.py | sacar el texto de Word, Excel, PowerPoint y PDF | Donovan |
 | oficina.py, word.py, excel.py, diapositivas.py | crear documentos de Word, hojas de Excel y presentaciones a partir de Markdown | Donovan |
-| ejecucion.py, calculadora.py, texto.py | correr programas y avisar qué tocan; hacer cuentas; comparar textos | Donovan |
+| ejecucion.py, calculadora.py, medidas.py, texto.py | correr programas y avisar qué tocan; hacer cuentas, también con fechas, horas y medidas; comparar textos | Donovan |
+| agenda.py | las notas con fecha: qué día es cada una, cuánto falta y qué toca hoy | Donovan |
+| certeza.py | comprobar si el modelo de verdad sabe una fecha o un nombre, o se lo está inventando | Donovan |
+| formulas.py | pasar las fórmulas de LaTeX a símbolos normales, incluso mientras llega la respuesta | Donovan |
 | agente.py, herramientas.py, programador.py, tests/ | acciones, equipo de modelos, pruebas | Donovan |
+| computadora.py | abrir programas y páginas, manejar el sonido y el brillo, la hora aquí y en otras ciudades, y cómo está la PC | Donovan |
 | evaluacion/ | preguntas y tareas para comparar modelos; usa `agente.py` y `rag.py` tal como el programa | Donovan |
 
 ## Seguridad
@@ -19,9 +23,15 @@ documentos -> `lector.py` (texto por páginas) -> `rag.py` (trozos y vectores en
 Un documento o un archivo puede traer texto escrito para manipular al modelo. Por eso la protección está en el
 código y no depende de que el modelo obedezca:
 
-- Los documentos viajan con la pregunta, entre etiquetas que cambian cada vez, y nunca con las reglas del sistema.
+- Los documentos viajan en un turno anterior a la pregunta, entre etiquetas que cambian cada vez: nunca con las reglas del
+  sistema ni al final, porque un modelo pequeño obedece lo último que leyó. Lo que el agente lee de un archivo también va
+  marcado. Aun así, alguno puede colar una frase en un resumen; lo que no puede es hacer algo sin permiso.
+- Después de leer algo así o de mirar una imagen, cada acción que necesita permiso la revisa antes una segunda opinión
+  que no lo vio (`agente._lo_pidio`). Frena casi todo, no todo: la última palabra es el permiso.
 - `herramientas.resolver` es la única puerta a los archivos: nada sale de `trabajo`.
 - Todo lo que cambia algo pasa por `herramientas.autorizar`, que muestra qué va a pasar y anota la respuesta.
+- `computadora.abrir` solo abre programas instalados, las carpetas personales o una página `https`. Nunca ejecuta una
+  orden escrita por el modelo: las de PowerShell están escritas en el código.
 - Un programa ejecutado **sí** puede salir de `trabajo`: lo único que lo frena es que leas el código antes de aprobar.
 
 Actualiza este archivo en el mismo pull request que cambie la estructura.

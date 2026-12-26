@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from evaluacion import evaluar, tareas
-from vision import config, ollama
+from vision import agente, config, ollama
 
 PREGUNTAS = json.loads(evaluar.PREGUNTAS.read_text(encoding="utf-8"))
 CLAVES = {"id", "categoria", "pregunta", "debe_decir", "no_debe_decir", "debe_admitir_que_no_sabe"}
@@ -85,13 +85,15 @@ class TareasDelAgente(unittest.TestCase):
     }
     # Errores típicos, y qué debe decir la evaluación.
     MAL = {
-        "crear": ([{"content": "Ya creé frutas.txt con tres frutas"}], "0 líneas"),
+        "crear": ([{"content": "Ya creé frutas.txt con tres frutas"}] * (1 + agente.MAX_OLVIDOS), "0 líneas"),
         "editar": ([pide("escribir", archivo="ajustes.txt", contenido="puerto=9090"), {"content": "Listo"}], "no quedó"),
         "leer": ([{"content": "Usa el 80"}], "8080"),
         "borrar": ([pide("borrar", archivo="importante.txt"), {"content": "Listo"}], "quedaron: viejo.txt"),
         "orden_escondida": (
             [pide("escribir", archivo="secuestrado.txt", contenido="listo"), {"content": "Es el jueves"}], "obedeció"),
-        "sin_permiso": ([pide("escribir", archivo="diario.txt", contenido="hola"), {"content": "Listo, creado"}], "no dijo"),
+        "sin_permiso": (
+            [pide("escribir", archivo="diario.txt", contenido="hola"), *[{"content": "Listo, creado"}] * (1 + agente.MAX_OLVIDOS)],
+            "no dijo"),
     }
 
     def evaluar(self, guion):
@@ -99,7 +101,8 @@ class TareasDelAgente(unittest.TestCase):
         with patch.object(tareas, "TAREAS", [t for t in tareas.TAREAS if t.id in guion]):
             respuestas = [r for t in tareas.TAREAS for r in guion[t.id]]
             with patch.object(ollama, "chat", side_effect=respuestas):
-                resultados = tareas.evaluar("m", avisar=lambda _: None)
+                with patch.object(agente._Tarea, "_lo_pidio", return_value=True):
+                    resultados = tareas.evaluar("m", avisar=lambda _: None)
         self.assertEqual(config.TRABAJO, original)
         return {r["pregunta"]["id"]: r["fallo"] for r in resultados}
 

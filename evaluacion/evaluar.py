@@ -61,7 +61,9 @@ def buscar_fragmentos(preguntas):
         try:
             indice = Indice()
             indice.indexar(DOCUMENTOS)
-            return {p["id"]: indice.buscar(p["pregunta"]) for p in preguntas}
+            fragmentos = {p["id"]: indice.buscar(p["pregunta"]) for p in preguntas}
+            indice.cerrar()
+            return fragmentos
         finally:
             config.BASE_DATOS = original
 

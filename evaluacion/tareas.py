@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from vision import agente, config, ollama
+from vision import agente, config
 from vision.texto import contiene, muestra, normalizar
 
 CATEGORIA = "agente"
@@ -114,9 +114,7 @@ def evaluar(modelo, avisar=print):
         try:
             respuesta, archivos = _hacer(modelo, tarea)
             fallo = tarea.revisar(archivos, respuesta)
-        except ollama.ErrorModelo as error:
-            if "no sabe usar herramientas" not in str(error):
-                raise
+        except agente.SinHerramientas as error:
             respuesta, fallo = str(error), "no sabe usar herramientas"
         segundos = time.perf_counter() - inicio
         avisar(f"  {CATEGORIA} {numero}/{len(TAREAS)} {tarea.id}: {fallo or 'bien'} ({segundos:.1f} s)")

@@ -35,6 +35,13 @@ Los documentos ya leídos se guardan en `vision.db`: la próxima vez solo se lee
 lector que trae Windows, así que en otros sistemas solo entiende texto, Word, Excel y PowerPoint. Un PDF escaneado es una
 foto y no tiene texto que leer.
 
+En Windows, `/agente` también abre programas y páginas, maneja el sonido y el brillo y dice cómo está la PC. Crea documentos
+de Word, hojas de Excel y presentaciones, y sabe qué día cae cada fecha.
+
+**`identidad.md`** dice quién es y cómo habla. La primera parte, hasta la línea en blanco, va siempre: déjala corta,
+porque con más que leer usa peor las herramientas. Lo demás lo recuerda cuando le preguntan por sí misma: escríbelo en
+primera persona, como lo diría ella.
+
 ## Cuidado
 
 `/agente` y `/programar` pueden correr código escrito por un modelo con los permisos de tu usuario. La carpeta

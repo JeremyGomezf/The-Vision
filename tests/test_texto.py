@@ -1,4 +1,5 @@
 import unittest
+from datetime import date
 
 from vision import texto
 
@@ -25,3 +26,25 @@ class Texto(unittest.TestCase):
         for salida, esperado, resultado in casos:
             with self.subTest(salida=salida, esperado=esperado):
                 self.assertEqual(texto.muestra(salida, esperado), resultado)
+
+    def test_fecha_larga(self):
+        self.assertEqual(texto.fecha_larga(date(2026, 12, 23)), "miércoles 23 de diciembre de 2026")
+
+
+class Codigo(unittest.TestCase):
+    def test_extrae_el_bloque_mas_largo(self):
+        respuesta = f"Instala nada:\n```\npip\n```\n```python\nprint(1)  # programa\n```\nListo"
+        self.assertEqual(texto.extraer_codigo(respuesta), "print(1)  # programa\n")
+
+    def test_acepta_las_formas_en_que_responden_los_modelos(self):
+        for respuesta in (
+            "print(1)", "```python\nprint(1)", "```python\nprint(1)```", "``` python\nprint(1)\n```",
+            '```python title="p.py"\nprint(1)\n```', "```python:p.py\nprint(1)\n```", "Va: ```py\nprint(1)\n```",
+            "Usa ```esto``` así:\n```python\nprint(1)\n```\nListo",
+        ):
+            with self.subTest(respuesta=respuesta):
+                self.assertEqual(texto.extraer_codigo(respuesta), "print(1)\n")
+
+    def test_no_corta_un_programa_que_escribe_markdown(self):
+        codigo = "print('```python')\nprint('```')"
+        self.assertEqual(texto.extraer_codigo(f"```python\n{codigo}\n```"), codigo + "\n")

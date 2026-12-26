@@ -16,3 +16,4 @@ MAX_PASOS_AGENTE = 12
 DOCUMENTOS = RAIZ / "documentos"  # lo que la IA puede leer como referencia
 TRABAJO = RAIZ / "trabajo"  # única carpeta donde el agente toca archivos
 BASE_DATOS = RAIZ / "vision.db"
+IDENTIDAD = RAIZ / "identidad.md"  # quién es y cómo habla: se cambia ahí, no en el código
