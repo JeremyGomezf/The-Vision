@@ -11,7 +11,7 @@ from vision.memoria import Memoria
 class Pruebas(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.parche = patch.object(config, "TRABAJO", Path(self.tmp.name))
+        self.parche = patch.multiple(config, TRABAJO=Path(self.tmp.name), BASE_DATOS=":memory:")
         self.parche.start()
 
     def tearDown(self):
@@ -71,6 +71,7 @@ class Pruebas(unittest.TestCase):
         (config.TRABAJO / "p.txt").write_text("el perro ladra")
         with patch("vision.ollama.embeddings", side_effect=falso):
             indice = rag.Indice()
+            self.addCleanup(indice.cerrar)
             indice.indexar(config.TRABAJO)
             self.assertEqual(indice.buscar("gato")[0][0], "g.txt")
 

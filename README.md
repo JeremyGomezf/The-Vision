@@ -25,11 +25,15 @@ Si tu PC no puede con gpt-oss, usa Gemma para todo. En PowerShell:
 | Comando | Qué hace |
 | --- | --- |
 | texto normal | conversa; elige el modelo según la pregunta |
-| `/indexar` | lee la carpeta `documentos` para responder sobre ella |
+| `/indexar` | lee lo nuevo de la carpeta `documentos` (texto, Word, Excel, PowerPoint y PDF) para responder sobre ella |
 | `/agente <tarea>` | trabaja con los archivos de `trabajo`: lee, busca, calcula, crea, cambia, mueve, borra y ejecuta. Pide permiso para todo lo que cambia algo |
 | `/programar <archivo.py> <pedido>` | un modelo planifica, otro programa y otro revisa; lo prueba con ejemplos que tú apruebas y corrige lo que falle. Si el archivo ya existe, lo modifica |
 | `/recordar <dato>` | nota permanente |
 | `/olvidar` | borra historial y notas |
+
+Los documentos ya leídos se guardan en `vision.db`: la próxima vez solo se leen los que cambiaron. Los PDF se leen con el
+lector que trae Windows, así que en otros sistemas solo entiende texto, Word, Excel y PowerPoint. Un PDF escaneado es una
+foto y no tiene texto que leer.
 
 ## Cuidado
 

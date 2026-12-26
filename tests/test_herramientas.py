@@ -116,7 +116,10 @@ class Mirar(ConHerramientas):
     def test_buscar_sin_tildes(self):
         self.archivo("Hola\nTeléfono: 099", "x/contactos.txt")
         (self.carpeta / "foto.png").write_bytes(b"telefono\0")
-        self.assertEqual(self.usar("buscar", texto="TELEFONO"), "x/contactos.txt:2: Teléfono: 099")
+        self.assertEqual(
+            self.usar("buscar", texto="TELEFONO"),
+            "x/contactos.txt:2: Teléfono: 099\n[no pude mirar dentro de foto.png]",
+        )
         self.archivo("eco\n" * 90, "eco.txt")
         self.assertIn("hay más", self.usar("buscar", texto="eco"))
 

@@ -2,7 +2,8 @@ import os
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
-OLLAMA = os.environ.get("VISION_OLLAMA", "http://localhost:11434")
+# Con «localhost», Windows prueba primero por IPv6 y pierde 2 segundos en cada llamada.
+OLLAMA = os.environ.get("VISION_OLLAMA", "http://127.0.0.1:11434")
 MODELOS = {
     "general": os.environ.get("VISION_GENERAL", "gemma4:e4b"),
     "codigo": os.environ.get("VISION_CODIGO", "gpt-oss:20b"),

@@ -13,8 +13,9 @@ from datetime import datetime
 from itertools import islice
 from pathlib import Path
 
-from . import config, ejecucion
+from . import config, ejecucion, lector
 from .calculadora import calcular
+from .lector import leer_texto
 from .texto import normalizar
 
 SIN_PERMISO = "el usuario no dio permiso"
@@ -23,7 +24,7 @@ OCULTOS = {RESERVADA, "__pycache__", ".gitkeep"}
 # Nombres especiales de Windows: guardar en «NUL» parece funcionar, pero no guarda nada.
 DISPOSITIVOS = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)\s*(\..*)?", re.IGNORECASE)
 MAX_LECTURA = 6000  # caracteres por llamada, para no llenar el contexto del modelo
-MAX_BUSQUEDA = 1_000_000  # bytes: los archivos más grandes no se revisan al buscar
+MAX_BUSQUEDA = 5_000_000  # bytes: los archivos más grandes no se revisan al buscar
 MAX_RESPALDOS = 20  # por archivo
 
 
@@ -80,20 +81,6 @@ def _archivo(nombre):
     raise ValueError(f"no existe el archivo {nombre}" + (f"; ¿quisiste decir {parecidos[0]}?" if parecidos else ""))
 
 
-def leer_texto(ruta):
-    """Devuelve (texto, codificación, salto de línea), para poder guardarlo después igual que estaba."""
-    datos = ruta.read_bytes()
-    if b"\0" in datos[:8192]:
-        raise ValueError(f"{ruta.name} no es un archivo de texto")
-    for codificacion in ("utf-8-sig" if datos.startswith(b"\xef\xbb\xbf") else "utf-8", "cp1252", "latin-1"):
-        try:
-            texto = datos.decode(codificacion)
-            break
-        except UnicodeDecodeError:
-            continue  # latin-1 nunca falla
-    return texto.replace("\r\n", "\n"), codificacion, "\r\n" if b"\r\n" in datos else "\n"
-
-
 # --- Herramientas que solo miran
 
 
@@ -105,7 +92,7 @@ def listar(carpeta="."):
 
 
 def leer(archivo, desde="1"):
-    lineas = leer_texto(_archivo(archivo))[0].splitlines(keepends=True)
+    lineas = lector.leer(_archivo(archivo)).splitlines(keepends=True)
     try:
         inicio = max(int(float(desde)), 1) - 1
     except (ValueError, OverflowError):
@@ -124,22 +111,24 @@ def leer(archivo, desde="1"):
 
 
 def buscar(texto, carpeta="."):
-    buscado, hallazgos = normalizar(texto), []
+    buscado, hallazgos, cerrados = normalizar(texto), [], []
     if not buscado:
         raise ValueError("falta el texto que hay que buscar")
-    for ruta in _contenido(_carpeta(carpeta)):
-        if not ruta.is_file() or ruta.stat().st_size > MAX_BUSQUEDA:
-            continue
+    for ruta in filter(Path.is_file, _contenido(_carpeta(carpeta))):
         try:
-            lineas = leer_texto(ruta)[0].splitlines()
-        except ValueError:
-            continue  # una imagen, por ejemplo
+            lineas = lector.leer(ruta).splitlines() if ruta.stat().st_size <= MAX_BUSQUEDA else None
+        except (OSError, ValueError):
+            lineas = None  # una imagen, por ejemplo
+        if lineas is None:
+            cerrados.append(_relativa(ruta))
+            continue
         for numero, linea in enumerate(lineas, 1):
             if buscado in normalizar(linea):
                 if len(hallazgos) == 40:
                     return "\n".join(hallazgos) + "\n[hay más: busca algo más concreto]"
                 hallazgos.append(f"{_relativa(ruta)}:{numero}: {linea.strip()[:160]}")
-    return "\n".join(hallazgos) or f"«{texto}» no está en ningún archivo"
+    aviso = f"\n[no pude mirar dentro de {', '.join(cerrados[:10])}]" if cerrados else ""
+    return ("\n".join(hallazgos) or f"«{texto}» no está en ningún archivo") + aviso
 
 
 # --- Herramientas que cambian algo
@@ -278,7 +267,7 @@ HERRAMIENTAS = {
     "listar": Herramienta(
         listar, "Lista los archivos de la carpeta de trabajo", {"carpeta": "subcarpeta"}, ("carpeta",)),
     "leer": Herramienta(
-        leer, "Lee un archivo de texto", {**_ARCHIVO, "desde": "número de línea por la que empezar"}, ("desde",)),
+        leer, "Lee un archivo de texto, Word, Excel, PowerPoint o PDF", {**_ARCHIVO, "desde": "número de línea por la que empezar"}, ("desde",)),
     "buscar": Herramienta(
         buscar, "Busca un texto dentro de todos los archivos",
         {"texto": "lo que se busca", "carpeta": "subcarpeta"}, ("carpeta",)),
