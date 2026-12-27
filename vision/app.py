@@ -798,28 +798,27 @@ def crear_servidor(puerto=PUERTO):
 
 
 def _navegador():
-    """Edge ya viene con Windows; cualquier navegador hecho con Chromium sirve igual."""
-    for nombre in ("msedge", "microsoft-edge", "google-chrome", "chromium", "chromium-browser", "chrome"):
-        if ruta := shutil.which(nombre):
-            return ruta
+    """Google Chrome. Edge solo si no está, porque ya viene con Windows y sin ninguno no habría ventana."""
     carpetas = [os.environ.get(v) for v in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")] + ["/Applications"]
     for programa in (
-        "Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe",
-        "Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "Google Chrome.app/Contents/MacOS/Google Chrome",
+        "Google/Chrome/Application/chrome.exe", "Google Chrome.app/Contents/MacOS/Google Chrome",
+        "Microsoft/Edge/Application/msedge.exe", "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
     ):
         for carpeta in filter(None, carpetas):
             if (ruta := Path(carpeta, programa)).is_file():
                 return str(ruta)
-    return None
+    nombres = "google-chrome", "chrome", "chromium", "chromium-browser", "microsoft-edge", "msedge"
+    return next(filter(None, map(shutil.which, nombres)), None)
 
 
 def _abrir_ventana(direccion):
     """Abre la ventana y espera a que la cierren. Devuelve False si no hay un navegador que sirva."""
     if not (navegador := _navegador()):
         return False
-    tamano = [] if PERFIL.exists() else ["--window-size=480,800"]  # después recuerda el que le hayas dado
+    perfil = PERFIL / ("edge" if "edge" in Path(navegador).name.lower() else "chrome")  # uno no entiende la carpeta del otro
+    tamano = [] if perfil.exists() else ["--window-size=480,800"]  # después recuerda el que le hayas dado
     subprocess.run([
-        navegador, f"--app={direccion}", f"--user-data-dir={PERFIL}", *tamano,
+        navegador, f"--app={direccion}", f"--user-data-dir={perfil}", *tamano,
         "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-extensions",
         "--disable-background-networking", "--disable-component-update",
         "--autoplay-policy=no-user-gesture-required",  # para que pueda hablar sin que hagas clic antes

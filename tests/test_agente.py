@@ -284,6 +284,13 @@ class Contextos(unittest.TestCase):
                     self.assertIn("Lola navega.", reglas(pregunta))
             self.assertNotIn("Lola", reglas("¿Qué es un átomo?"))
 
+    def test_no_niega_de_donde_sale(self):
+        with patch.object(ollama, "chat", return_value=dice("No.")) as chat:
+            for pregunta in "¿Eres Gemma?", "¿Por dentro eres Gemma, de Google?", "¿Usas gemma4?":
+                self.assertEqual(agente.responder("m", pregunta, [], agente.contexto([], []), si), agente.ARMADA_SOBRE)
+            chat.assert_not_called()
+            self.assertEqual(agente.responder("m", "¿Eres ChatGPT?", [], agente.contexto([], []), si), "No.")
+
     def test_como_debe_hablar_va_al_final(self):
         """Si va antes que las herramientas, el modelo contesta corto y no las usa."""
         for con_herramientas in True, False:
