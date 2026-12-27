@@ -1,6 +1,7 @@
 vision.db
 documentos/*
 trabajo/*
+evaluacion/resultados/
 !documentos/.gitkeep
 !trabajo/.gitkeep
 __pycache__/
