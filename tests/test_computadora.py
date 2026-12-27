@@ -264,6 +264,8 @@ class EnWindows(SinTocarNada):
             ("pausa la canción", (0xB3, 1)), ("Siguiente canción", (0xB0, 1)), ("Pon música", (0xB3, 1)),
             # Se busca con las mismas letras que dijo la persona: «este año», no «este ano».
             ("Busca en internet los mejores celulares de este año", "https://www.google.com/search?q=los+mejores+celulares+de+este+a%C3%B1o"),
+            ("Búscame laptops baratas en Quito", "https://www.google.com/search?q=laptops+baratas+en+Quito"),
+            ("Busca quién ganó el mundial", "https://www.google.com/search?q=qui%C3%A9n+gan%C3%B3+el+mundial"),
             ("¿Me puedes buscar el clima de Quito en Google?", "https://www.google.com/search?q=el+clima+de+Quito"),
             ("Pon una canción de Bad Bunny", "https://www.youtube.com/results?search_query=una+canci%C3%B3n+de+Bad+Bunny"),
             ("Pon Despacito en YouTube", "https://www.youtube.com/results?search_query=Despacito"),
@@ -305,6 +307,8 @@ class EnWindows(SinTocarNada):
             "hola", "abre el archivo notas.txt", "abre la calculadora y suma 3 más 4", "¿qué hora es en Tokio?",
             "baja la canción que te dije", "¿para qué sirve el volumen?", "volumen al 200", "no abras Word",
             "busca pan en la lista", "cierra la puerta", "cierra el tema", "apaga la PC", "pon la canción en la lista", "¿para qué sirve el brillo?",
+            "busca la clave en mis notas", "busca suma en tarea.py", "busca eso", "busca en Wikipedia Quito",
+            "busca recetas de pan y guárdame una", "busca dónde dice examen", "busca el archivo de redes",
             "¿qué día es navidad?", "ponle algo de humor", "ponme a prueba", "recuérdame mañana llamar al dentista",
             "avísame si algo falla", "¿cómo pongo una alarma?", "reproduce el video de la clase", "reproduce clase.mp3",
         ):

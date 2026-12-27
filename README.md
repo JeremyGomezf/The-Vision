@@ -50,8 +50,9 @@ Pídele las cosas con tus palabras, sin comandos:
   tengas sin guardar.
 - **Internet:** «busca en Wikipedia quién fue Manuela Sáenz y guárdame un resumen», o «lee https://… y dime qué dice». Solo
   salen las palabras de la búsqueda o la dirección, nunca tus notas ni tus archivos. Sin internet lo dice y contesta con lo
-  que hay en tu PC. Para el clima o los precios de hoy, «busca en internet el clima de Quito» y «pon una canción de Karol G»
-  abren la búsqueda en tu navegador. Lo que sale ahí no lo ve.
+  que hay en tu PC.
+- **Google:** «busca el clima de Quito» lo abre en Google, y «pon una canción de Karol G», en YouTube. Lo que sale ahí no lo
+  ve: pégale la dirección de una página y te la resume.
 - **Recordar:** «recuerda que mi examen es el viernes», «¿qué tengo pendiente?», «olvida lo del examen». Anota la fecha
   entera y sabe cuánto falta. No suena como una alarma: al abrir la ventana muestra lo de hoy y lo de mañana.
 - **A tu gusto:** «habla más despacio», «cambia tu voz», «pon la letra más grande». También está en Ajustes.
