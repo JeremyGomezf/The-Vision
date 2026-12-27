@@ -18,6 +18,7 @@ Las fotos no pasan por ahí: la página las prepara (`web/fotos.js`) y van con l
 | --- | --- | --- |
 | cli.py, router.py, memoria.py | consola, elección de modelo, historial | Jeremy |
 | ollama.py, rag.py | hablar con Ollama; índice de documentos y búsqueda | Adrian y Donovan |
+| conocimientos.py | los vectores ya calculados de los textos que comparte el equipo | Jeremy |
 | lector.py, estudio.py | sacar el texto de Word, Excel, PowerPoint y PDF; resúmenes y guías | Donovan |
 | oficina.py, word.py, excel.py, diapositivas.py | crear documentos de Word, hojas de Excel y presentaciones a partir de Markdown | Donovan |
 | tablas.py | contestar con la tabla entera de un Excel | Donovan |

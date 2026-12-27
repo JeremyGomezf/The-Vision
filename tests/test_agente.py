@@ -268,6 +268,22 @@ class Contextos(unittest.TestCase):
             self.assertIn("Eres Ada.", recibe("¿Quién descubrió América?"))
             self.assertNotIn("Lola", recibe("¿Quién descubrió América?"))
 
+    def test_cada_pc_puede_sumarle_algo_suyo(self):
+        def reglas(pregunta):
+            with patch.object(ollama, "chat", return_value=dice("ok")) as chat:
+                agente.responder("m", pregunta, [], agente.contexto([], []), si)
+            return chat.call_args.args[1][0]["content"]
+
+        with tempfile.TemporaryDirectory() as carpeta, patch.object(config, "MI_IDENTIDAD", Path(carpeta, "mia.md")):
+            comun = reglas("Hola")
+            self.assertNotIn("Lola", reglas("¿Quién soy?"))  # sin el archivo no cambia nada
+            config.MI_IDENTIDAD.write_text("Hablas como pirata.\n\nLola navega.\n", encoding="utf-8")
+            self.assertEqual(reglas("Hola").replace(" Hablas como pirata.", ""), comun)
+            for pregunta in "¿Sabes quién soy?", "¿Me conoces?", "¿Qué sabes de mí?", "¿Quién te creó?", "¿Quién es Jeremy?":
+                with self.subTest(pregunta):
+                    self.assertIn("Lola navega.", reglas(pregunta))
+            self.assertNotIn("Lola", reglas("¿Qué es un átomo?"))
+
     def test_como_debe_hablar_va_al_final(self):
         """Si va antes que las herramientas, el modelo contesta corto y no las usa."""
         for con_herramientas in True, False:

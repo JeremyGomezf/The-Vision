@@ -14,6 +14,7 @@
 - [x] (Donovan) Identidad propia en un archivo que cualquiera puede cambiar
 - [x] (Donovan) Que mire fotos, capturas y ventanas
 - [x] (Jeremy) Que cierre y mueva ventanas, y que bloquee, suspenda y apague la PC
+- [x] (Jeremy) Primeros conocimientos compartidos: Ecuador, programación, redes y Python
 - [ ] (todos) Juntar documentos buenos sobre lo que queremos que sepa: apuntes propios o con licencia libre
 - [ ] (todos) Probar la ventana y anotar qué mejorar
 - [ ] (todos) Correr `python -m evaluacion` en su PC y elegir modelo con los resultados

@@ -7,7 +7,7 @@ import sqlite3
 from array import array
 from pathlib import PurePosixPath
 
-from . import config, lector, ollama
+from . import config, conocimientos, lector, ollama
 from .herramientas import DISPOSITIVOS
 from .texto import contiene, normalizar
 
@@ -28,6 +28,11 @@ MAX_ENTERO = 12  # un documento de hasta estos trozos se da completo si la pregu
 # Cuánto se tiene que parecer para que tenga que ver. Medido con EmbeddingGemma: así conversar no arrastra documentos.
 MINIMO_PREGUNTA, MINIMO_ORDEN = 0.32, 0.36  # «borra notas.txt» se parece un poco a cualquier documento
 MINIMO_ABIERTO = 0.26  # el último del que se habló: lo más probable es que sigan con ese
+# Los que comparte el equipo tocan de todo: con lo mínimo de arriba, «¿qué me recomiendas para cenar?» traía recetas. Lo que
+# de verdad estaba en ellos pasó de 0.43 en 25 de 26 preguntas.
+MINIMO_CONSULTA = 0.42
+# Una palabra que sale en pocos trozos dice más que el parecido: «¿qué es la fanesca?» solo llegaba a 0.33.
+RARA, PREMIO = 12, 0.12
 LISTA = "lista de documentos"
 MAX_LISTA = 40  # nombres de documentos que ve el modelo
 CORTES = ("\n\n", "\n", ". ", " ")  # de mejor a peor sitio para cortar
@@ -66,6 +71,11 @@ def _vectores(textos, forma):
     if config.MODELOS["embeddings"].startswith("embeddinggemma"):
         textos = [forma + texto for texto in textos]
     return [_unitario(vector) for vector in ollama.embeddings(textos)]
+
+
+def para_leer(nombre, trozo):
+    """El nombre va con cada trozo: «eloy-alfaro» ya dice de quién habla un párrafo que solo pone «él»."""
+    return f"{nombre} | text: {trozo.strip()}"
 
 
 def _unitario(vector):
@@ -114,15 +124,19 @@ class Indice:
 
     # Poner al día
 
-    def indexar(self, carpeta=None, avisar=print):
-        """Lee lo nuevo de la carpeta y olvida lo que ya no está. Devuelve cuántos trozos hay."""
+    def indexar(self, carpeta=None, avisar=print, solo=""):
+        """Lee lo nuevo de la carpeta y olvida lo que ya no está. Devuelve cuántos trozos hay.
+
+        Con `solo` se queda con los documentos cuyo nombre empieza así.
+        """
         carpeta = carpeta or config.DOCUMENTOS
         archivos = {
             ruta.relative_to(carpeta).as_posix(): ruta
             for ruta in sorted(carpeta.rglob("*"))
             # Word crea un «~$apuntes.docx» mientras tiene abierto el documento
-            if ruta.suffix.lower() in lector.EXTENSIONES and not ruta.name.startswith("~$") and ruta.is_file()
+            if ruta.suffix.lower() in lector.EXTENSIONES and ruta != conocimientos.ARCHIVO and not ruta.name.startswith("~$") and ruta.is_file()
         }
+        archivos = {nombre: ruta for nombre, ruta in archivos.items() if nombre.startswith(solo)}
         leidos = dict(self.db.execute("SELECT nombre, huella FROM documentos"))
         with self.db:
             for nombre in leidos.keys() - archivos.keys():
@@ -135,8 +149,9 @@ class Indice:
         return self.db.execute("SELECT count(*) FROM trozos").fetchone()[0]
 
     def _leer(self, nombre, ruta, huella, avisar):
-        avisar(f"leyendo {nombre}")
         filas, vectores = [], []
+        if not (compartido := nombre.startswith(conocimientos.CARPETA)):
+            avisar(f"leyendo {nombre}")
         try:
             for lugar, texto in lector.paginas(ruta):
                 filas += [(nombre, lugar, trozo) for trozo in trocear(texto)]
@@ -144,8 +159,14 @@ class Indice:
             avisar(f"no pude leer {nombre}: {error}")
         except OSError as error:  # lo tiene abierto otro programa, por ejemplo: se intenta la próxima vez
             return avisar(f"no pude leer {nombre}: {error.strerror or error}")
-        for i in range(0, len(filas), LOTE):
-            vectores += _vectores([f"{nombre} | text: {t.strip()}" for _, _, t in filas[i : i + LOTE]], "title: ")
+        textos = [para_leer(nombre, trozo) for _, _, trozo in filas]
+        if hechos := conocimientos.vectores(nombre, textos) if compartido else None:
+            vectores = [_unitario(vector) for vector in hechos]
+        else:
+            if compartido:
+                avisar(f"leyendo {nombre}")
+            for i in range(0, len(textos), LOTE):
+                vectores += _vectores(textos[i : i + LOTE], "title: ")
         with self.db:  # todo o nada: si lo detienen a la mitad, no queda un documento a medias
             self._quitar(nombre)
             self.db.executemany(
@@ -168,12 +189,17 @@ class Indice:
         if not (nombres := self._nombres()):
             return []  # y así no se carga ese modelo para nada
         nombrado, pregunta = _nombrado(pregunta, nombres), de_que_trata(pregunta)
+        compartidos = {}
         [objetivo] = _vectores([pregunta], "task: search result | query: ")
         puntos, suyos = {}, {}
         for i, documento, vector in self.db.execute(
             "SELECT id, documento, vector FROM trozos WHERE documento = coalesce(?, documento) ORDER BY id", (nombrado,)
         ):
-            puntos[i] = sumprod(objetivo, array("f", vector))
+            parecido = sumprod(objetivo, array("f", vector))
+            if not nombrado and documento.startswith(conocimientos.CARPETA):
+                compartidos[i] = parecido
+                continue
+            puntos[i] = parecido
             if documento == (nombrado or abierto):
                 suyos[i] = puntos[i]
         if nombrado:
@@ -183,16 +209,36 @@ class Indice:
         elegidos = _mejores(puntos, k, MINIMO_PREGUNTA if "?" in pregunta else MINIMO_ORDEN)
         if siguen := _mejores(suyos, k, MINIMO_ABIERTO):  # de los otros, solo lo que se parezca más
             elegidos = [i for i in elegidos if puntos[i] > suyos[siguen[0]]] + siguen
-        encontrados = self._textos(elegidos)
+        if compartidos and max(compartidos.values()) < MINIMO_CONSULTA:
+            for i in self._con_palabras_raras(pregunta) & compartidos.keys():
+                compartidos[i] += PREMIO
+        consulta = _mejores(compartidos, k, MINIMO_CONSULTA)
+        if consulta and elegidos and puntos[elegidos[0]] >= compartidos[consulta[0]]:
+            consulta = []  # lo suyo dice más
+        elif consulta and not siguen:
+            elegidos = []
+        # Sin lo de alrededor aciertan igual, y se leen en menos de la mitad del tiempo: sin tarjeta gráfica son 3 segundos.
+        encontrados = self._textos(elegidos) + self._textos(consulta, alrededor=0)
         if DE_DOCUMENTOS.search(normalizar(pregunta)) and not contiene(pregunta, "carpeta de trabajo"):
-            encontrados.append((LISTA, "\n".join(nombres[:MAX_LISTA])))
+            suyos = [nombre for nombre in nombres if not nombre.startswith(conocimientos.CARPETA)]
+            encontrados.append((LISTA, "\n".join(suyos[:MAX_LISTA]) or "(ninguno todavía)"))
         return encontrados
 
-    def _textos(self, elegidos):
+    def _con_palabras_raras(self, pregunta):
+        """Los trozos compartidos que traen alguna palabra de la pregunta que casi no aparece en los demás."""
+        hallados = set()
+        for palabra in set(re.findall(r"[^\W\d_]{5,}", pregunta)):
+            suyos = self.db.execute(
+                "SELECT id FROM trozos WHERE documento LIKE ? AND texto LIKE ? LIMIT ?", (f"{conocimientos.CARPETA}%", f"%{palabra}%", RARA + 1)
+            ).fetchall()
+            hallados |= {i for i, in suyos} if len(suyos) <= RARA else set()
+        return hallados
+
+    def _textos(self, elegidos, alrededor=1):
         """Cada trozo con lo que va justo antes y después en su página. Los que quedan seguidos se juntan."""
         filas = {i: resto for i, *resto in self.db.execute(
             "SELECT DISTINCT t.id, t.documento, t.lugar, t.texto FROM trozos e JOIN trozos t"
-            " ON t.id BETWEEN e.id - 1 AND e.id + 1 AND t.documento = e.documento AND t.lugar = e.lugar"
+            f" ON t.id BETWEEN e.id - {alrededor} AND e.id + {alrededor} AND t.documento = e.documento AND t.lugar = e.lugar"
             f" WHERE e.id IN ({','.join('?' * len(elegidos))}) ORDER BY t.id", [*elegidos]
         )}
         juntos = []

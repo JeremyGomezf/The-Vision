@@ -1,5 +1,6 @@
 vision.db
 documentos/*
+!documentos/conocimientos/
 trabajo/*
 evaluacion/resultados/
 !documentos/.gitkeep
@@ -8,3 +9,4 @@ __pycache__/
 .venv/
 .ventana/
 mi-pc.cmd
+mi-identidad.md
