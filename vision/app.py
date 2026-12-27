@@ -268,7 +268,8 @@ class Turno:
                 self.guardados[self._permiso] = ruta
             self._permiso = None
             return True
-        self.hablar(f"¿Puedo {re.sub(r'https://([^/?]+).*', r'\1', que)}?")  # la dirección entera se lee, no se escucha
+        corta = re.sub(r"https://([^/?]+).*", r"\1", que)  # la dirección entera se lee, no se escucha
+        self.hablar(f"¿Puedo {corta}?")
         computadora.despierta(False)  # quizá la persona se fue: puede tardar horas en contestar
         while True:
             permiso, permitido, toda = self._decisiones.get()
