@@ -357,7 +357,7 @@ def _identidad():
         texto = config.IDENTIDAD.read_text(encoding="utf-8").strip()
     except OSError:
         texto = "Eres The Vision, un asistente que corre en la PC del usuario."
-    siempre, _, resto = texto.replace("{modelo}", config.MODELOS["general"]).partition("\n\n")
+    siempre, _, resto = texto.partition("\n\n")
     return siempre, resto
 
 
@@ -538,7 +538,7 @@ def _chat(modelo, mensajes, pantalla, esquemas=None, sin_pensar=False):
         except ollama.ErrorModelo as error:
             if esquemas and "does not support tools" in error.detalle:
                 raise SinHerramientas(
-                    f"{modelo} no sabe usar herramientas, así que no sirve para /agente. "
+                    "El modelo que elegiste no sabe usar herramientas, así que no sirve para /agente. "
                     "En ollama.com/library, los que sí saben llevan la etiqueta «tools»."
                 ) from error
             if not MAL_PEDIDA.search(error.detalle):

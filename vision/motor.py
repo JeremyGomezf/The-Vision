@@ -46,7 +46,7 @@ def elegir(hay):
     def falta(rol):
         return rol in usados and usados[rol].removesuffix(":latest") not in hay
 
-    oyen = [modelo for modelo in SABEN_OIR if modelo in hay]
+    oyen = [modelo for modelo in (*SABEN_OIR, config.PROPIO) if modelo in hay]
     conversan = oyen + sorted(modelo for modelo in hay if not NO_CONVERSAN.search(modelo))
     if sin_nada := falta("general") and not conversan:
         faltan = [usados["general"]] + [usados["embeddings"]] * falta("embeddings")
@@ -56,6 +56,37 @@ def elegir(hay):
         if falta(rol):
             usados[rol] = oyen[0] if rol == "oido" and oyen else usados["general"]
     return faltan if sin_nada else []
+
+
+def hacer_propio():
+    """Arma «the-vision»: el modelo que conversa, con nuestro nombre, su identidad y sus ajustes dentro.
+
+    No lo entrena: los números son los mismos, así que no ocupa más disco ni hay que cargarlo otra vez. Si algo falla, se
+    sigue con el de base.
+    """
+    base = config.MODELOS["general"]
+    if base == config.PROPIO:
+        return
+    with contextlib.suppress(OSError, ValueError, KeyError):
+        identidad = config.IDENTIDAD.read_text(encoding="utf-8").strip()
+        if _del_propio() != (base, identidad):  # armarlo tarda de 2 a 4 segundos
+            datos = {"from": base, "system": identidad, "parameters": {"num_ctx": config.CONTEXTO}, "stream": False}
+            with _pedir("/api/create", {"model": config.PROPIO, **datos}, espera=60) as respuesta:
+                if json.load(respuesta)["status"] != "success":
+                    return
+        for rol, modelo in config.MODELOS.items():
+            if modelo == base:
+                config.MODELOS[rol] = config.PROPIO
+
+
+def _del_propio():
+    """(con qué modelo se armó, con qué identidad), o None si todavía no existe."""
+    try:
+        with _pedir("/api/show", {"model": config.PROPIO}) as respuesta:
+            datos = json.load(respuesta)
+        return datos["details"]["parent_model"], datos["system"]
+    except (OSError, KeyError):
+        return None
 
 
 def encender(espera=20):
@@ -84,9 +115,9 @@ def descargar(modelo):
                 if parte.get("total"):
                     yield {"tipo": "avance", "hecho": parte.get("completed", 0), "total": parte["total"]}
     except ValueError as error:
-        yield {"tipo": "error", "texto": f"No se pudo descargar {modelo}: {error}"}
+        yield {"tipo": "error", "texto": f"No se pudo descargar: {error}"}
     except OSError:
-        yield {"tipo": "error", "texto": f"No se pudo descargar {modelo}. ¿Hay internet?"}
+        yield {"tipo": "error", "texto": "No se pudo descargar. ¿Hay internet?"}
 
 
 def cargar(modelo):

@@ -99,7 +99,7 @@ class Pruebas(unittest.TestCase):
     def test_los_errores_se_entienden(self):
         """A la persona nunca le llega el JSON de Ollama. Lo que dijo de verdad queda en `detalle`."""
         for codigo, dicho, dice in (
-            (404, """{"error":"model 'gemma4:e4b' not found"}""", "gemma4:e4b"),
+            (404, """{"error":"model 'gemma4:e4b' not found"}""", "instalarla"),
             (500, '{"error":"model requires more system memory (9 GiB) than is available (3 GiB)"}', "memoria"),
             (500, '{"error":"algo raro"}', "otra vez"),
         ):

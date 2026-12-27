@@ -12,6 +12,7 @@ class Ollama(BaseHTTPRequestHandler):
 
     pedidos = []
     descarga = []
+    contesta = {}  # {ruta: lo que responde}
     soltando = 0  # cuántas veces más dirá que el modelo sigue cargado
 
     def log_message(self, *_):
@@ -32,7 +33,7 @@ class Ollama(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.pedidos.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
-        self._responder(*(self.descarga if self.path == "/api/pull" else [{}]))
+        self._responder(*(self.descarga if self.path == "/api/pull" else [self.contesta.get(self.path, {})]))
 
 
 class Motor(unittest.TestCase):
@@ -68,6 +69,32 @@ class Motor(unittest.TestCase):
         self.assertEqual(elegir("embeddinggemma", **pedidos)[0], ["gemma4:e4b"])
         self.assertEqual(elegir(**pedidos)[0], ["gemma4:e4b", "embeddinggemma"])
 
+    def test_arma_su_propio_modelo(self):
+        """Con nuestro nombre y nuestra identidad, a partir del que conversa. Los demás papeles no cambian."""
+        identidad = config.IDENTIDAD.read_text(encoding="utf-8").strip()
+        hecho = {"details": {"parent_model": "b:4b"}, "system": identidad}
+        for contesta, lo_arma, queda in (
+            ({"/api/create": {"status": "success"}}, True, "the-vision"),  # la primera vez
+            ({"/api/show": hecho}, False, "the-vision"),  # ya estaba
+            ({"/api/show": hecho | {"system": "Eres otra."}, "/api/create": {"status": "success"}}, True, "the-vision"),
+            ({"/api/show": {"details": {"parent_model": "a"}, "system": identidad}, "/api/create": {"status": "success"}}, True, "the-vision"),
+            ({}, True, "b:4b"),  # si no se puede, sigue con el de base
+        ):
+            modelos = {"general": "b:4b", "oido": "b:4b", "codigo": "otro", "embeddings": "e"}
+            with self.subTest(contesta), patch.object(config, "MODELOS", modelos), patch.object(Ollama, "contesta", contesta):
+                Ollama.pedidos.clear()
+                motor.hacer_propio()
+                self.assertEqual(modelos, {"general": queda, "oido": queda, "codigo": "otro", "embeddings": "e"})
+                armados = [datos for ruta, datos in Ollama.pedidos if ruta == "/api/create"]
+                self.assertEqual([(a["model"], a["from"], a["system"]) for a in armados], [("the-vision", "b:4b", identidad)] * lo_arma)
+        Ollama.pedidos.clear()
+        with patch.object(config, "MODELOS", {"general": "the-vision"}):
+            motor.hacer_propio()
+        self.assertEqual(Ollama.pedidos, [])
+        with patch.object(config, "MODELOS", {"general": "b:4b"}):  # si borraron el de base, el propio sigue sirviendo
+            self.assertEqual(motor.elegir({"the-vision"}), [])
+            self.assertEqual(config.MODELOS["general"], "the-vision")
+
     def test_carga_con_el_mismo_contexto_que_usa_al_conversar(self):
         motor.cargar("b:4b")  # con otro, Ollama lo cargaría de nuevo en la primera pregunta
         self.assertEqual(Ollama.pedidos, [("/api/generate", {"model": "b:4b", "options": {"num_ctx": config.CONTEXTO}, "keep_alive": "30m"})])
@@ -94,7 +121,7 @@ class Motor(unittest.TestCase):
         Ollama.descarga = [{"status": "pulling manifest"}, {"total": 10}, {"total": 10, "completed": 4}, {"status": "success"}]
         self.assertEqual([e["hecho"] for e in motor.descargar("b:4b")], [0, 4])
         Ollama.descarga = [{"error": "no existe"}]
-        self.assertEqual(list(motor.descargar("x")), [{"tipo": "error", "texto": "No se pudo descargar x: no existe"}])
+        self.assertEqual(list(motor.descargar("x")), [{"tipo": "error", "texto": "No se pudo descargar: no existe"}])
 
     def test_sin_ollama_instalado_no_intenta_abrirlo(self):
         with patch.object(motor.shutil, "which", return_value=None):
