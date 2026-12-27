@@ -68,7 +68,9 @@ El modelo no aprende conversando: lo que la hace tuya es lo que le das a leer. E
 preguntas una fecha o un nombre y no está segura, lo dice y ofrece buscarlo en internet, en vez de inventarlo.
 
 - **`documentos/`** es su biblioteca. Lo que sueltas en la ventana queda ahí, y también puedes copiar carpetas enteras.
-  Solo vuelve a leer lo que cambia. Nada de esta carpeta se sube a Git.
+  Solo vuelve a leer lo que cambia. Nada de esta carpeta se sube a Git, salvo `documentos/conocimientos/`.
+- **`documentos/conocimientos/`** es lo que comparte todo el equipo, con una carpeta por tema. Cada texto empieza diciendo su
+  `Fuente:` y su `Licencia:`, y tiene que ser libre o propio.
 - **Guías:** «hazme una guía de estudio de redes.pdf» lee el documento entero, lo piensa con calma y deja un Word en
   `documentos/guias`. Desde entonces responde también con esa guía. Si no hay documentos sobre el tema la escribe de
   memoria y lo avisa al principio: eso no le enseña nada nuevo, así que compruébala. Otro modelo puede escribirlas:
@@ -76,6 +78,8 @@ preguntas una fecha o un nombre y no está segura, lo dice y ofrece buscarlo en 
 - **`identidad.md`** dice quién es y cómo habla. La primera parte, hasta la línea en blanco, va siempre: déjala corta,
   porque con más que leer usa peor las herramientas. Lo demás lo recuerda cuando le preguntan por sí misma: escríbelo en
   primera persona, como lo diría ella.
+- **`mi-identidad.md`** se suma a la anterior solo en tu PC, y no se sube a Git. Créala tú, con la misma forma: arriba, cómo
+  quieres que te hable; después de una línea en blanco, lo que debe saber de ti.
 
 Los PDF se leen con el lector que trae Windows, así que en otros sistemas solo entiende texto, Word, Excel y PowerPoint. Un PDF
 escaneado es una foto y no tiene texto que leer. Un Word, un Excel o una presentación que hiciste o cambiaste tú no los

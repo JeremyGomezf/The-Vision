@@ -9,6 +9,9 @@ from unittest.mock import patch
 from vision import agente, config
 
 
+config.MI_IDENTIDAD = Path("no-existe.md")  # que las pruebas den lo mismo en todas las PC
+
+
 def si(*_):
     return True
 

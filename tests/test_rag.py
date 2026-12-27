@@ -223,5 +223,14 @@ class SinSumprod(unittest.TestCase):
         self.assertEqual(modulo["sumprod"]([1.0, 2.0], [3.0, 4.0]), 11.0)
 
 
+class Conocimientos(unittest.TestCase):
+    def test_cada_texto_dice_de_donde_sale(self):
+        """Van en Git, así que tienen que poder compartirse. Y lo que un modelo escribió de memoria no enseña nada."""
+        for ruta in (config.RAIZ / "documentos" / "conocimientos").rglob("*.*"):
+            if ruta.suffix in lector.EXTENSIONES:
+                with self.subTest(ruta.name):
+                    self.assertRegex(ruta.read_text(encoding="utf-8")[:600], r"Fuente: \S.*\n+Licencia: \S")
+
+
 if __name__ == "__main__":
     unittest.main()

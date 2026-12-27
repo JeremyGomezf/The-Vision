@@ -86,6 +86,8 @@ SOBRE_SI = re.compile(
     r"|\b(?:me|nos) (?:estas )?(?:grab|espi|escuch)\w*|\blo que (?:te )?(?:digo|cuento|escribo|decimos|hablamos)\b"
     r"|\bque te (?:cuento|digo|escribo)\b|\b(?:sin|necesitas|usas|tienes) internet\b|\bprivacidad\b|\bmis datos\b|\bguardas\b"
 )
+# «¿Sabes quién soy?», «¿me conoces?», «¿quién es Jeremy?». Eso está en `mi-identidad.md`, si la persona lo escribió.
+SOBRE_MI = re.compile(r"\bquien soy\b|\bme conoces\b|\bsabes (?:algo )?(?:de|sobre) mi\b|\b(?:jeremy|adrian|donovan)\b")
 # «Guárdame eso en un archivo». Lo de decidir el nombre ya está en las reglas, pero hace más caso junto al pedido.
 GUARDAR = re.compile(  # «¿guardas lo que te digo?» no pide un archivo
     r"\b(?!guardas\b)guard(?:a|e|ar)\w*\b|\b(?:ha[zcg]\w*|crea\w*|saca\w*) una copia\b|\b(?:copia|duplica)(?:me|r)?\b"
@@ -353,10 +355,16 @@ def _de_salud(pregunta, notas):
 
 def _identidad():
     """Devuelve (lo que va siempre, el resto). El resto solo se usa si preguntan: con más que leer, acierta menos."""
+    siempre, resto = _partes(config.IDENTIDAD)
+    suya, _ = _partes(config.MI_IDENTIDAD)
+    return " ".join(filter(None, (siempre or "Eres The Vision, un asistente que corre en la PC del usuario.", suya))), resto
+
+
+def _partes(ruta):
     try:
-        texto = config.IDENTIDAD.read_text(encoding="utf-8").strip()
+        texto = ruta.read_text(encoding="utf-8").strip()
     except OSError:
-        texto = "Eres The Vision, un asistente que corre en la PC del usuario."
+        return "", ""
     siempre, _, resto = texto.replace("{modelo}", config.MODELOS["general"]).partition("\n\n")
     return siempre, resto
 
@@ -822,6 +830,8 @@ def responder(
                 datos += f"\n\n{archivo} tiene esto ahora. {como_informacion(actual)}"  # después va el pedido
                 vistos.add(archivo)
     if (resto := _identidad()[1]) and SOBRE_SI.search(normal):
+        reglas += f"\n\n{resto}"
+    if (resto := _partes(config.MI_IDENTIDAD)[1]) and (SOBRE_SI.search(normal) or SOBRE_MI.search(normal)):
         reglas += f"\n\n{resto}"
     if CON_FECHA.search(normal) and not de_memoria or RECIENTE.search(normal):
         datos += f"\n\n{_calendario(orden, sistema.notas)}"
