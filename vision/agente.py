@@ -86,6 +86,12 @@ SOBRE_SI = re.compile(
     r"|\b(?:me|nos) (?:estas )?(?:grab|espi|escuch)\w*|\blo que (?:te )?(?:digo|cuento|escribo|decimos|hablamos)\b"
     r"|\bque te (?:cuento|digo|escribo)\b|\b(?:sin|necesitas|usas|tienes) internet\b|\bprivacidad\b|\bmis datos\b|\bguardas\b"
 )
+# Tiene nombre propio, pero no puede negar de dónde sale: aunque se le diga, el modelo contestaba «no, no soy Gemma».
+ERES_ESE = re.compile(r"\b(?:eres|usas|sales|vienes|basad[oa]|hech[oa]|por dentro|llamas)\b.*\bgemma\d*\b")
+ARMADA_SOBRE = (
+    "Soy The Vision. Mi modelo, the-vision, está armado sobre uno abierto que no entrenaron mis creadores. "
+    "Cuál es y quién lo hizo está en los créditos del proyecto, en el README."
+)
 # «Guárdame eso en un archivo». Lo de decidir el nombre ya está en las reglas, pero hace más caso junto al pedido.
 GUARDAR = re.compile(  # «¿guardas lo que te digo?» no pide un archivo
     r"\b(?!guardas\b)guard(?:a|e|ar)\w*\b|\b(?:ha[zcg]\w*|crea\w*|saca\w*) una copia\b|\b(?:copia|duplica)(?:me|r)?\b"
@@ -874,6 +880,9 @@ def responder(
         final += f" {INVENTALO if DE_INVENTAR.search(normal) else CON_PASOS if 'receta' in normal else DAMELO}"
     pantalla, ya_lo_dijo = _Pantalla(al_token, al_paso, sistema.pensar), []
     try:
+        if ERES_ESE.search(normal):
+            pantalla.mostrar(ARMADA_SOBRE)
+            return ARMADA_SOBRE
         if por_comprobar:
             dato, seguro = certeza.comprobar(modelo, pregunta, historial)
             if not seguro:
