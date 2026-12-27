@@ -749,10 +749,13 @@ class Puerta(BaseHTTPRequestHandler):
         except OSError:  # cerraron la ventana: nadie puede dar permisos ni leer la respuesta
             turno.detener()
 
-    def _cargar(self, _):
-        """Contesta cuando el modelo ya está en la tarjeta gráfica: desde un disco lento tarda más de un minuto."""
+    def _cargar(self, cuerpo):
+        """Contesta cuando el modelo ya está listo: desde un disco lento tarda más de un minuto."""
+        hablado = json.loads(cuerpo).get("voz") is True
         motor.cargar(config.MODELOS["general"])
         self._responder(200, {})
+        with contextlib.suppress(ollama.ErrorModelo):  # solo gana tiempo: si no se puede, se lee con la primera pregunta
+            agente.adelantar(config.MODELOS["general"], hablado)
 
     def _descargar(self, cuerpo):
         modelo = json.loads(cuerpo)["modelo"]

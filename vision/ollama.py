@@ -90,6 +90,7 @@ def chat(modelo, mensajes, herramientas=None, al_token=None, pensar=None, **opci
         "model": modelo,
         "messages": mensajes,
         "stream": al_token is not None,
+        "keep_alive": config.MANTENER,  # con los 5 minutos de fábrica, volver a cargarlo tardaba de 10 a 40 segundos
         # Sin un tope, un modelo que se queda repitiendo lo mismo no termina nunca.
         "options": {"num_ctx": config.CONTEXTO, "num_predict": config.CONTEXTO // 2, **opciones},
     }
@@ -106,5 +107,5 @@ def chat(modelo, mensajes, herramientas=None, al_token=None, pensar=None, **opci
 
 
 def embeddings(textos):
-    datos = {"model": config.MODELOS["embeddings"], "input": textos}
+    datos = {"model": config.MODELOS["embeddings"], "input": textos, "keep_alive": config.MANTENER}
     return _post("/api/embed", datos)["embeddings"]

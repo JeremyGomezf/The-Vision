@@ -70,7 +70,7 @@ class Motor(unittest.TestCase):
 
     def test_carga_con_el_mismo_contexto_que_usa_al_conversar(self):
         motor.cargar("b:4b")  # con otro, Ollama lo cargaría de nuevo en la primera pregunta
-        self.assertEqual(Ollama.pedidos, [("/api/generate", {"model": "b:4b", "options": {"num_ctx": config.CONTEXTO}})])
+        self.assertEqual(Ollama.pedidos, [("/api/generate", {"model": "b:4b", "options": {"num_ctx": config.CONTEXTO}, "keep_alive": "30m"})])
 
     def test_al_salir_descarga_cada_modelo_una_vez(self):
         motor.soltar()

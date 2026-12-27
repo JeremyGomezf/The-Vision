@@ -591,15 +591,15 @@ async function despertar() {
 /** Pasa el modelo del disco a la tarjeta gráfica. Si ya estaba, es inmediato. */
 async function cargar() {
   const reloj = setTimeout(() => { cargando = true; refrescar(); }, 500);
-  await pedir("/cargar", {}).catch(() => {}); // si falla, se verá al hacer la primera pregunta
+  await pedir("/cargar", { voz: gustos.voz && hayVoz }).catch(() => {}); // si falla, se verá al hacer la primera pregunta
   clearTimeout(reloj);
   cargando = false;
   refrescar();
 }
 
-/** Ollama suelta el modelo a los 5 minutos sin usarlo. Si ya pasaron, se va cargando mientras escribes o hablas. */
+/** Ollama suelta el modelo a la media hora sin usarlo. Si ya pasó, se va cargando mientras escribes o hablas. */
 function calentar() {
-  if (despierta && !ocupada() && Date.now() - usado > 280_000) cargar();
+  if (despierta && !ocupada() && Date.now() - usado > 1_750_000) cargar();
 }
 
 const gigas = (bytes) => (bytes / 1e9).toLocaleString("es", { minimumFractionDigits: 1, maximumFractionDigits: 1 });

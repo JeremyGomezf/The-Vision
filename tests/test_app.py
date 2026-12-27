@@ -707,9 +707,23 @@ class Estado(Ventana):
         with patch.object(config, "MODELOS", modelos):
             self.assertEqual(json.load(self.pedir("/estado"))["faltan"], ["a", "e"])  # y no los tres: programa el mismo
 
-    def test_avisa_cuando_el_modelo_ya_esta_cargado(self):
-        self.assertEqual(self.pedir("/cargar", {}).status, 200)
-        motor.cargar.assert_called_once_with(config.MODELOS["general"])
+    def test_al_abrir_lee_por_adelantado_lo_que_va_siempre(self):
+        """Tiene que ser igual, letra por letra, a lo que recibe con la primera pregunta: si no, no sirve de nada."""
+        for voz in False, True:
+            modelo, listo = Modelo("H"), threading.Event()
+
+            def chat(*datos, modelo=modelo, listo=listo, **opciones):
+                respuesta = modelo(*datos, **opciones)
+                listo.set()
+                return respuesta
+
+            with self.subTest(voz=voz), patch.object(ollama, "chat", chat):
+                self.assertEqual(self.pedir("/cargar", {"voz": voz}).status, 200)
+                self.assertTrue(listo.wait(5))
+            motor.cargar.assert_called_with(config.MODELOS["general"])
+            self.mandar("cuéntame algo", "Claro.", voz=voz)
+            self.assertEqual(modelo.recibido[0][0], self.modelo.recibido[0][0])
+            self.assertEqual((modelo.con_herramientas, modelo.pensar), ([True], False))
 
     def test_sin_ollama_ni_voz_tambien_abre(self):
         self.instalados, self.voz.preparar.side_effect = None, ErrorVoz("no hay")

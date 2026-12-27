@@ -14,6 +14,7 @@ MODELOS = {
 }
 VOZ = os.environ.get("VISION_VOZ", "Raul")  # parte del nombre de una voz instalada; Sabina es la otra de México
 CONTEXTO = int(os.environ.get("VISION_CONTEXTO", "8192"))  # tokens; súbelo si tu PC aguanta
+MANTENER = os.environ.get("VISION_MANTENER", "30m")  # cuánto espera Ollama antes de soltar el modelo si no se usa
 TURNOS_EN_MEMORIA = 12
 MAX_PASOS_AGENTE = 12
 DOCUMENTOS = RAIZ / "documentos"  # lo que la IA puede leer como referencia

@@ -414,6 +414,25 @@ def _apertura(archivos):
     ]
 
 
+def _como_contesta(hablado):
+    return HABLADO + LO_LARGO if hablado else ESCRITO
+
+
+def adelantar(modelo, hablado=False):
+    """Hace que Ollama lea ya lo que va igual en cada conversación: las reglas, las herramientas y la carpeta.
+
+    Lo recuerda para la primera pregunta. Sin tarjeta gráfica, leerlo en ese momento sumaba unos 10 segundos.
+    """
+    reglas = f"{contexto((), ()).reglas}\n\n{SISTEMA_AGENTE}\n\n{_como_contesta(hablado)}"
+    mensajes = [{"role": "system", "content": reglas}, *_apertura(_que_hay()), {"role": "user", "content": "Hola"}]
+    ollama.chat(modelo, mensajes, herramientas.esquemas(), pensar=False, num_predict=1)
+
+
+def _que_hay():
+    archivos = herramientas.nombres()
+    return archivos if len(archivos) <= MAX_ARCHIVOS else [*archivos[:MAX_ARCHIVOS], "[hay más: usa listar]"]
+
+
 # --- Que todo quepa. Si no, Ollama descarta el principio sin avisar, y ahí está lo que se pidió.
 
 
@@ -814,9 +833,7 @@ def responder(
         reglas += f"\n\n{NOTAS}\n- " + "\n- ".join(notas)
     if con_herramientas:
         reglas += f"\n\n{SISTEMA_AGENTE}"
-        if len(archivos) > MAX_ARCHIVOS:
-            archivos[MAX_ARCHIVOS:] = ["[hay más: usa listar]"]
-        apertura = _apertura(archivos)
+        apertura = _apertura(_que_hay())
         for archivo in nombrados[:MAX_ADELANTADOS]:
             if 0 < len(actual := _contenido(archivo)) <= _limite() // 4:
                 datos += f"\n\n{archivo} tiene esto ahora. {como_informacion(actual)}"  # después va el pedido
@@ -837,7 +854,7 @@ def responder(
     elif cuantas := len(sistema.imagenes):
         datos += f"\n\n{LA_VES.format('esta imagen' if cuantas == 1 else f'estas {cuantas} imágenes')}"
     formato = _de_office(pregunta) if con_herramientas else None
-    reglas += f"\n\n{HABLADO + LO_LARGO * (not formato) if sistema.hablado else ESCRITO}"
+    reglas += f"\n\n{HABLADO if sistema.hablado and formato else _como_contesta(sistema.hablado)}"
     con_imagen = bool(sistema.imagenes) or any(m.get("images") for m in historial)  # las de antes se siguen viendo
     por_comprobar = _es_un_dato(normal) and not (sistema.documentos or nombrados or notas or sistema.imagenes)
     final = f"{datos.strip()}\n\nMi pedido: {pregunta}" if datos else pregunta
