@@ -53,7 +53,7 @@ AYUDA = """Pídeme lo que necesites, hablando o escribiendo. Por ejemplo:
 - Escribe un correo para pedir una prórroga, y guárdalo
 - Haz una presentación sobre el agua, o crea un Excel con mis gastos: luz 20, agua 10
 - Abre la calculadora, baja el brillo o pon el volumen al 30
-- Pon una canción de Karol G, o busca en internet el clima de Quito
+- Pon una canción de Karol G, o busca el clima de Quito
 - Busca en Wikipedia quién fue Manuela Sáenz, y guárdame un resumen
 - Recuerda que mi examen es el 14 de enero, o ¿qué tengo pendiente?
 - Habla más despacio, o cambia tu voz
@@ -120,8 +120,8 @@ SIN_INTERNET = re.compile(
 NO_LO_SE = re.compile(r"\bno (?:(?:l[oa]|te) )*(?:se|tengo|puedo|conozco)\b")  # de 2025 en adelante, casi todo es noticia para él
 BUSCALO = re.compile(r"\W*(?:(?:si|ok|bueno|dale)\W+)*busca(?:me)?l[oa]s?(?:\W+(?:tu|en internet|en google|en la web|por favor))*\W*")
 EN_WIKIPEDIA = re.compile(r"\W*(?:(?:si|ok|bueno|dale)\W+)*busca(?:me)?l[oa]s? en (?:la )?wikipedia\W*")
-SE_LO_BUSCO = "¿Te lo busco en internet?"
-IDEAS_DE_BUSQUEDA = {"Buscarlo en internet": "Búscalo en internet", "Leerlo en Wikipedia": "Búscalo en Wikipedia"}
+SE_LO_BUSCO = "¿Te lo busco en Google?"
+IDEAS_DE_BUSQUEDA = {"Buscarlo en Google": "Búscalo en Google", "Leerlo en Wikipedia": "Búscalo en Wikipedia"}
 QUE_SI = re.compile(r"(?:(?:si|ok|okay|bueno|dale|claro|por favor|gracias|esta bien|hazlo|de una) ?)+")
 # «¿Y en qué página está?», «ahora explícamelo»: sigue hablando del último documento. Sobre el texto normalizado.
 SIGUE = re.compile(

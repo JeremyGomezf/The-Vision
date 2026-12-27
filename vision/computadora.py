@@ -154,7 +154,7 @@ def capturar():
 
 def buscar_en_internet(texto):
     webbrowser.open(f"https://www.google.com/search?q={quote_plus(texto)}")
-    return "Te abrí la búsqueda en el navegador. Yo no la veo, pero si me muestras esa ventana la leemos juntos."
+    return "Te abrí la búsqueda en Google. Yo no la veo, pero si me pegas la dirección de una página y me pides que la lea, te la resumo."
 
 
 def buscar_en_youtube(texto):
@@ -391,6 +391,12 @@ _CANCION = (
 )
 _NIVEL = rf"(?:al?|en) (\d{{1,3}}|{'|'.join(NIVELES)})(?: ?%| por ciento)?"
 _WEB = r"en (?:internet|google|la web)"
+# «Busca pan en la lista» es en sus archivos, y «busca eso y guárdamelo» son varias cosas: les toca al modelo.
+_NO_ES_DE_LA_WEB = (
+    r"(?!.*\b(?:mis?|tus?|notas?|listas?|archivos?|carpetas?|documentos?|pdf|word|excel|apuntes|tareas?|texto|palabras?|codigo|funcion"
+    r"|errores|escritorio|descargas|wikipedia|youtube|dice|aqui|ahi|es[oae]|est[oe])\b|.*\S\.\w|.*https?:"
+    r"|.* y (?:haz|crea|guarda|escribe|resume|explica|\w+(?:me|lo|la|los|las))\b)"
+)
 _CUANDO = (
     r"(?:en (?:\d+|un|una|media|dos|tres|cinco|diez|quince|veinte|treinta) (?:segundo|minuto|hora)s?"
     r"|a las? (?:\d+|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce))"
@@ -398,6 +404,7 @@ _CUANDO = (
 ORDENES = {
     rf"{_PUEDES}(?:{_BUSCA} {_WEB}|googlea|googlear) (.+)|{_PUEDES}{_BUSCA} (.+) {_WEB}": buscar_en_internet,
     rf"{_PUEDES}(?:{_BUSCA}|{_PON}) en youtube (.+)|{_PUEDES}(?:{_BUSCA}|{_PON}) (.+) en youtube": buscar_en_youtube,
+    rf"{_PUEDES}{_BUSCA} {_NO_ES_DE_LA_WEB}(.{{3,120}})": buscar_en_internet,
     rf"{_PUEDES}{_PON}(?: algo de| un poco de| la)? musica": poner_musica,
     rf"{_PUEDES}{_PON} ({_CANCION})|{_PUEDES}ponme (algo de .+)"
     r"|reproduce (?!\w+ (?:archivo|video|audio|grabacion)\b|\S+\.\w+$)(.+)": buscar_en_youtube,

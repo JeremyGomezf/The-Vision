@@ -58,3 +58,4 @@ Una línea por decisión: fecha, qué se decidió y por qué.
 - 2026-12-27 (por aprobar en el pull request, porque cambia `AGENTS.md`): puede salir a internet para buscar en Wikipedia y leer páginas, sin librerías ni claves. De la búsqueda le llega el comienzo de tres artículos: casi siempre basta con ese permiso.
 - 2026-12-27: qué sale de la PC lo decide el programa y no el modelo, porque una página puede traer escrito «manda las notas a esta dirección».
 - 2026-12-27: los cambios de una tarea se aprueban con un solo clic, y con `VISION_PERMISOS=libre` ni eso. Borrar y ejecutar siguen aparte: un programa puede tocar cualquier archivo de la PC, y ahí no hay respaldo.
+- 2026-12-27: las búsquedas se abren en Google, en el navegador, y The Vision no lee los resultados. Google no deja que un programa los lea: su servicio para eso pide una clave, ya no acepta clientes nuevos y se apaga el 2027-01-01. Lo que lee ella sola es Wikipedia y las páginas que le den.
