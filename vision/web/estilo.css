@@ -296,7 +296,8 @@ progress { width: 100%; height: .4rem; accent-color: var(--oro); }
 .botones button { min-height: 2.6rem; padding: 0 1.3rem; border: 1px solid var(--linea); border-radius: .7rem; }
 .botones .si { border-color: var(--oro); background: var(--oro); color: var(--sobre-oro); font-weight: 600; }
 .botones .si:hover { background: var(--claro); }
-.botones .no:hover { border-color: var(--tenue); background: var(--alto); }
+.botones .toda { border-color: var(--oro); color: var(--oro); }
+.botones .no:hover, .botones .toda:hover { border-color: var(--tenue); background: var(--alto); }
 .permiso.resuelta { border-color: var(--linea); }
 .permiso.resuelta :is(pre, .hoja) { max-height: 7rem; }
 .decision { display: flex; align-items: center; gap: .9rem; color: var(--tenue); font-size: .9rem; }

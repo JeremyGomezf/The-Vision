@@ -54,13 +54,15 @@ AYUDA = """Pídeme lo que necesites, hablando o escribiendo. Por ejemplo:
 - Haz una presentación sobre el agua, o crea un Excel con mis gastos: luz 20, agua 10
 - Abre la calculadora, baja el brillo o pon el volumen al 30
 - Pon una canción de Karol G, o busca en internet el clima de Quito
+- Busca en Wikipedia quién fue Manuela Sáenz, y guárdame un resumen
 - Recuerda que mi examen es el 14 de enero, o ¿qué tengo pendiente?
 - Habla más despacio, o cambia tu voz
 
 Para que lea un documento o mire una foto, suéltalo en esta ventana. Entiendo texto, Word, Excel, PowerPoint, PDF e
 imágenes, y nada sale de tu PC. También puedes pegar una captura (Win+Shift+S y después Ctrl+V).
 
-No tengo internet: si necesitas algo de hoy, te abro la búsqueda en tu navegador.
+Puedo buscar en Wikipedia y leer la página que me des; sin internet uso lo que tengo en tu PC. Para lo de hoy, como el
+clima, te abro la búsqueda en tu navegador.
 
 También entiendo estas órdenes escritas:
 
@@ -96,8 +98,8 @@ QUIEN_LO_VE = re.compile(
     rf"|entera(?:n|r)?se de)(?: de)? {_LO_DICHO})"
 )
 NADIE_MAS = (
-    "Nadie más. Lo que me cuentas se queda en esta PC: no sale a internet y tampoco lo ven quienes me crearon. Solo podría "
-    "verlo alguien que use tu PC. Si quieres que lo borre, dime «olvida todo»."
+    "Nadie más. Lo que me cuentas se queda en esta PC y tampoco lo ven quienes me crearon. Si busco algo en internet, solo salen "
+    "las palabras de esa búsqueda, nunca tus notas ni tus archivos. Si quieres que lo borre todo, dime «olvida todo»."
 )
 # «¿Guardas lo que te digo?»: contestó que no, y la conversación sí queda en `vision.db`.
 SI_LO_GUARDA = re.compile(
@@ -117,7 +119,9 @@ SIN_INTERNET = re.compile(
 )
 NO_LO_SE = re.compile(r"\bno (?:(?:l[oa]|te) )*(?:se|tengo|puedo|conozco)\b")  # de 2025 en adelante, casi todo es noticia para él
 BUSCALO = re.compile(r"\W*(?:(?:si|ok|bueno|dale)\W+)*busca(?:me)?l[oa]s?(?:\W+(?:tu|en internet|en google|en la web|por favor))*\W*")
+EN_WIKIPEDIA = re.compile(r"\W*(?:(?:si|ok|bueno|dale)\W+)*busca(?:me)?l[oa]s? en (?:la )?wikipedia\W*")
 SE_LO_BUSCO = "¿Te lo busco en internet?"
+IDEAS_DE_BUSQUEDA = {"Buscarlo en internet": "Búscalo en internet", "Leerlo en Wikipedia": "Búscalo en Wikipedia"}
 QUE_SI = re.compile(r"(?:(?:si|ok|okay|bueno|dale|claro|por favor|gracias|esta bien|hazlo|de una) ?)+")
 # «¿Y en qué página está?», «ahora explícamelo»: sigue hablando del último documento. Sobre el texto normalizado.
 SIGUE = re.compile(
@@ -188,6 +192,7 @@ class Turno:
         self._detenido = threading.Event()
         self._decisiones = queue.SimpleQueue()
         self._permiso = None  # el que está en pantalla esperando respuesta
+        self._toda = False  # si aprobó de una vez todos los cambios de esta tarea
         self._frases = Frases()
 
     # Lo que llama la página, desde otro hilo
@@ -204,10 +209,10 @@ class Turno:
 
     def detener(self):
         self._detenido.set()
-        self._decisiones.put((self._permiso, False))
+        self._decisiones.put((self._permiso, False, False))
 
-    def decidir(self, permiso, permitido):
-        self._decisiones.put((permiso, permitido is True))
+    def decidir(self, permiso, permitido, toda=False):
+        self._decisiones.put((permiso, permitido is True, toda is True))
 
     # Lo que llama el agente mientras trabaja
 
@@ -239,21 +244,28 @@ class Turno:
         self.avisar("paso", texto=texto.strip())
 
     def aprobar(self, accion, detalle):
-        pregunta = f"¿Puedo {herramientas.en_palabras(accion, detalle)}?"
+        que = herramientas.en_palabras(accion, detalle)
+        pregunta = f"¿Puedo {que}?"
         self._permiso = secrets.token_hex(8)
-        ruta = herramientas.ruta_de(accion, detalle)
+        ruta, dado = herramientas.ruta_de(accion, detalle), herramientas.ya_aprobado(accion, self._toda)
         self.avisar(
             "permiso", id=self._permiso, pregunta=pregunta, detalle={c: str(v) for c, v in detalle.items()},
-            abrible=ruta and computadora.boton_para(ruta),
+            abrible=ruta and computadora.boton_para(ruta), dado=dado, tarea=accion in herramientas.DE_LA_TAREA,
         )
-        self.hablar(pregunta)
+        if dado:  # se ve igual qué hizo, y se puede abrir, pero no espera
+            if ruta:
+                self.guardados[self._permiso] = ruta
+            self._permiso = None
+            return True
+        self.hablar(f"¿Puedo {re.sub(r'https://([^/?]+).*', r'\1', que)}?")  # la dirección entera se lee, no se escucha
         computadora.despierta(False)  # quizá la persona se fue: puede tardar horas en contestar
         while True:
-            permiso, permitido = self._decisiones.get()
+            permiso, permitido, toda = self._decisiones.get()
             self.revisar()
             if permiso == self._permiso:  # una respuesta atrasada no vale para otro permiso
                 computadora.despierta(True)
                 self._permiso = None
+                self._toda = self._toda or permitido and toda and accion in herramientas.DE_LA_TAREA
                 if permitido and ruta:
                     self.guardados[permiso] = ruta
                 return permitido
@@ -308,6 +320,8 @@ class Turno:
     def _conversar(self, charla, pregunta):
         hecho, dicho, notas = [], palabras(pregunta), charla.memoria.notas()
         por_buscar, charla.por_buscar = charla.por_buscar, ""
+        if por_buscar and EN_WIKIPEDIA.fullmatch(normalizar(pregunta)):
+            pregunta = f"Busca en Wikipedia: {por_buscar}"
         if OLVIDA_TODO.fullmatch(dicho):
             return self._olvidar_todo(charla, notas)
         if self.imagenes:  # pregunta por lo que le muestra: no es una orden ni está en sus documentos
@@ -375,7 +389,7 @@ class Turno:
             ):
                 antes = next((m["content"] for m in reversed(charla.historial) if m["role"] == "user"), "")
                 charla.por_buscar = f"{antes} {pregunta}" if SIGUE.fullmatch(normalizar(pregunta)) else pregunta
-                self.avisar("ideas", opciones={"Buscarlo en internet": "Búscalo en internet"})
+                self.avisar("ideas", opciones=IDEAS_DE_BUSQUEDA)
         charla.guardar(pregunta, hecho, respuesta, self.imagenes, self.franjas)
 
     def _abrir(self, charla, pregunta):
@@ -694,7 +708,7 @@ class Puerta(BaseHTTPRequestHandler):
     def _permiso(self, cuerpo):
         datos = json.loads(cuerpo)
         if turno := self.cabina.actual:
-            turno.decidir(datos["id"], datos["permitir"])
+            turno.decidir(datos["id"], datos["permitir"], datos.get("toda"))
         self._responder(200, {})
 
     def _detener(self, _):

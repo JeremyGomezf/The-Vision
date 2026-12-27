@@ -19,6 +19,10 @@ def escribe(archivo, contenido="hola"):
     ]}
 
 
+def busca(texto):
+    return {"content": "", "tool_calls": [{"function": {"name": "buscar_en_wikipedia", "arguments": {"texto": texto}}}]}
+
+
 class Modelo:
     """Hace de Ollama: contesta lo que se le indicó, pedazo a pedazo."""
 
@@ -253,7 +257,7 @@ class Conversar(Ventana):
         ):
             with self.subTest(respuesta):
                 eventos = self.mandar("¿Cuánto cuesta un iPhone?", respuesta)
-                self.assertEqual(de("ideas", eventos, "opciones"), [{"Buscarlo en internet": "Búscalo en internet"}])
+                self.assertEqual(de("ideas", eventos, "opciones"), [app.IDEAS_DE_BUSQUEDA])
         with patch.object(computadora.webbrowser, "open") as abrir:
             self.mandar("Sí, búscalo en internet")
         abrir.assert_called_once_with("https://www.google.com/search?q=%C2%BFCu%C3%A1nto+cuesta+un+iPhone%3F")
@@ -274,13 +278,20 @@ class Conversar(Ventana):
             eventos = self.mandar("¿Cuándo nació Eloy Alfaro?")
         self.assertEqual("".join(de("texto", eventos)), f"{agente.NO_INVENTO} {app.SE_LO_BUSCO}")
         self.assertEqual(self.modelo.recibido, [])  # lo contesta el programa
-        self.assertEqual(de("ideas", eventos, "opciones"), [{"Buscarlo en internet": "Búscalo en internet"}])
+        self.assertEqual(de("ideas", eventos, "opciones"), [app.IDEAS_DE_BUSQUEDA])
         with patch.object(computadora.webbrowser, "open") as abrir:
             self.mandar("Sí, por favor")
             abrir.assert_called_once_with("https://www.google.com/search?q=%C2%BFCu%C3%A1ndo+naci%C3%B3+Eloy+Alfaro%3F")
             self.mandar("¿Cuánto cuesta un iPhone?", "Unos 800 dólares, pero quizá cambió. ¿Te sirve?")
             self.assertEqual("".join(de("texto", self.mandar("Sí", "Qué bueno."))), "Qué bueno.")  # no se lo había ofrecido
         self.assertEqual(abrir.call_count, 1)
+
+    def test_lo_busca_ella_en_wikipedia(self):
+        with patch.object(certeza, "comprobar", return_value=(None, False)):
+            self.mandar("¿Cuándo nació Eloy Alfaro?")
+        self.mandar("Búscalo en Wikipedia", busca("Eloy Alfaro"), "Es una ciudad.", al_permiso=self.responder(True))
+        self.assertIn("gsrsearch=Eloy+Alfaro&", self.pedir_pagina.call_args[0][0])
+        self.assertIn("Busca en Wikipedia: ¿Cuándo nació Eloy Alfaro?", self.modelo.recibido[0][-1]["content"])
 
     def test_repite_lo_que_dijo(self):
         """Sin haber dicho nada todavía, el modelo se lo inventaba."""
@@ -599,6 +610,35 @@ class Permisos(Ventana):
         self.assertTrue((self.carpeta / "a.txt").exists())
         self.assertFalse((self.carpeta / "b.txt").exists())
 
+
+    def test_un_solo_si_para_toda_la_tarea(self):
+        """Los cambios en `trabajo` se aprueban de una vez, pero borrar se pregunta siempre, y la tarea siguiente también."""
+        esperados = []
+
+        def al_permiso(evento):
+            if not evento["dado"]:
+                esperados.append(evento["pregunta"])
+                self.pedir("/permiso", {"id": evento["id"], "permitir": True, "toda": True}).read()
+
+        borra = {"content": "", "tool_calls": [{"function": {"name": "borrar", "arguments": {"archivo": "a.txt"}}}]}
+        eventos = self.mandar("crea tres notas", *map(escribe, ("a.txt", "b.txt", "c.txt")), borra, "Listo.", al_permiso=al_permiso, voz=True)
+        self.assertEqual(esperados, ["¿Puedo guardar a.txt?", "¿Puedo borrar a.txt?"])
+        self.assertEqual(de("permiso", eventos, "dado"), [False, True, True, False])
+        self.assertEqual(de("permiso", eventos, "tarea"), [True, True, True, False])
+        self.assertEqual(de("frase", eventos), [*esperados, "Listo."])  # lo ya aprobado no se pregunta en voz alta
+        self.assertTrue((self.carpeta / "c.txt").exists())
+        with patch.object(computadora, "mostrar") as mostrar:
+            self.assertEqual(self.pedir("/abrir", {"id": de("permiso", eventos, "id")[2]}).status, 200)
+        mostrar.assert_called_once()
+        self.mandar("crea otra", escribe("d.txt"), "No.", al_permiso=self.responder(False))
+        self.assertFalse((self.carpeta / "d.txt").exists())
+
+    def test_la_direccion_se_lee_y_no_se_escucha(self):
+        lee = {"content": "", "tool_calls": [{"function": {"name": "leer_pagina", "arguments": {"direccion": "https://a.com/x?y=1"}}}]}
+        eventos = self.mandar("lee https://a.com/x?y=1", lee, "Dice hola.", al_permiso=self.responder(True), voz=True)
+        self.pedir_pagina.assert_called_once_with("https://a.com/x?y=1")
+        self.assertEqual(de("permiso", eventos, "pregunta"), ["¿Puedo entrar a https://a.com/x?y=1?"])
+        self.assertEqual(de("frase", eventos)[0], "¿Puedo entrar a a.com?")
 
     def test_en_el_historial_queda_lo_que_hizo(self):
         """Si solo viera «Listo.», aprendería a decirlo sin hacerlo."""

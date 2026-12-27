@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from vision import agente, config
+from vision import agente, config, internet
 
 
 def si(*_):
@@ -31,6 +31,9 @@ class ConCarpeta(unittest.TestCase):
         self.carpeta = Path(temporal.name)
         parche = patch.object(config, "TRABAJO", self.carpeta)
         parche.start()
+        self.addCleanup(parche.stop)
+        parche = patch.object(internet, "_pedir", side_effect=ValueError("las pruebas no salen a internet"))
+        self.pedir_pagina = parche.start()
         self.addCleanup(parche.stop)
         silencio = contextlib.redirect_stdout(io.StringIO())
         silencio.__enter__()

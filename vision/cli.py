@@ -1,5 +1,5 @@
 """Interfaz de consola."""
-from . import agente, config, programador, router
+from . import agente, config, herramientas, programador, router
 from .memoria import Memoria
 from .ollama import ErrorModelo
 from .rag import Indice
@@ -14,11 +14,21 @@ AYUDA = """Comandos:
   /salir"""
 
 
+de_una_vez = False  # si aprobó todos los cambios de la tarea en curso
+
+
 def aprobar(nombre, argumentos):
+    global de_una_vez
+    if herramientas.ya_aprobado(nombre, de_una_vez):
+        return True
     print(f"\n  El agente quiere usar '{nombre}':")
     for clave, valor in argumentos.items():
         print(f"    {clave}: {valor}")
-    return input("  ¿Permitir? (s/n) ").strip().lower() == "s"
+    para_todo = nombre in herramientas.DE_LA_TAREA
+    respuesta = input(f"  ¿Permitir? (s/n{', t: sí a toda la tarea' * para_todo}) ").strip().lower()
+    toda = para_todo and respuesta == "t"
+    de_una_vez = de_una_vez or toda
+    return respuesta == "s" or toda
 
 
 def mostrar(pedazo):
@@ -39,6 +49,7 @@ def turno(texto, memoria, indice):
 
 
 def main():
+    global de_una_vez
     config.DOCUMENTOS.mkdir(exist_ok=True)
     config.TRABAJO.mkdir(exist_ok=True)
     memoria, indice = Memoria(), Indice()
@@ -52,6 +63,7 @@ def main():
             continue
         if texto == "/salir":
             break
+        de_una_vez = False
         try:
             if texto == "/ayuda":
                 print(AYUDA)

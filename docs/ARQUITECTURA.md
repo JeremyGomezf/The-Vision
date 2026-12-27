@@ -23,6 +23,7 @@ Las fotos no pasan por ahí: la página las prepara (`web/fotos.js`) y van con l
 | tablas.py | contestar con la tabla entera de un Excel | Donovan |
 | ejecucion.py, calculadora.py, medidas.py, texto.py | correr programas y avisar qué tocan; hacer cuentas, también con fechas, horas y medidas; comparar textos | Donovan |
 | agenda.py | las notas con fecha: qué día es cada una, cuánto falta y qué toca hoy | Donovan |
+| internet.py | buscar en Wikipedia y leer una página: lo único que sale de la PC | Jeremy |
 | certeza.py | comprobar si el modelo de verdad sabe una fecha o un nombre, o se lo está inventando | Donovan |
 | formulas.py | pasar las fórmulas de LaTeX a símbolos normales, incluso mientras llega la respuesta | Donovan |
 | agente.py, herramientas.py, programador.py, tests/ | acciones, equipo de modelos, pruebas | Donovan |
@@ -46,6 +47,10 @@ código y no depende de que el modelo obedezca:
 - Todo lo que cambia algo pasa por `herramientas.autorizar`, que muestra qué va a pasar y anota la respuesta.
 - `computadora.abrir` solo abre programas instalados, las carpetas personales o una página `https`. Nunca ejecuta una
   orden escrita por el modelo: las de PowerShell están escritas en el código.
+- A internet sale solo `internet.py`. No depende de que el modelo se porte bien: `agente._no_sale` frena una búsqueda con
+  palabras que solo están en las notas o los archivos, y una dirección que nadie escribió ni salió de una página ya leída.
+  Compara palabras de cuatro letras o más y números: lo que se ve en una foto no lo puede comparar.
+  Tampoco entra a la red de la casa ni sigue una página que lleva a otro sitio, y de lo que lee quita lo que está escondido.
 - La ventana escucha solo en 127.0.0.1 y cada pedido lleva una clave que cambia en cada arranque: ni otra PC de la red
   ni otra página abierta en el navegador pueden darle órdenes. Su navegador no puede conectarse a internet.
 - Un programa ejecutado **sí** puede salir de `trabajo`: lo único que lo frena es que leas el código antes de aprobar.

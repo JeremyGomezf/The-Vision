@@ -45,19 +45,26 @@ Pídele las cosas con tus palabras, sin comandos:
   modelo solo decide qué hay que calcular.
 - **La PC:** «abre Word», «abre descargas», «sube el volumen», «baja el brillo», «pausa la música», «toma una captura»,
   «¿qué hora es?». Se cumplen al momento, sin pasar por un modelo. También «¿por qué está lenta mi PC?».
-- **Internet:** no tiene, así que no sabe el clima ni los precios de hoy. Con «busca en internet el clima de Quito» o «pon
-  una canción de Karol G» abre la búsqueda en tu navegador, con tus palabras. Lo que sale ahí no lo ve.
+- **Internet:** «busca en Wikipedia quién fue Manuela Sáenz y guárdame un resumen», o «lee https://… y dime qué dice». Solo
+  salen las palabras de la búsqueda o la dirección, nunca tus notas ni tus archivos. Sin internet lo dice y contesta con lo
+  que hay en tu PC. Para el clima o los precios de hoy, «busca en internet el clima de Quito» y «pon una canción de Karol G»
+  abren la búsqueda en tu navegador. Lo que sale ahí no lo ve.
 - **Recordar:** «recuerda que mi examen es el viernes», «¿qué tengo pendiente?», «olvida lo del examen». Anota la fecha
   entera y sabe cuánto falta. No suena como una alarma: al abrir la ventana muestra lo de hoy y lo de mañana.
 - **A tu gusto:** «habla más despacio», «cambia tu voz», «pon la letra más grande». También está en Ajustes.
 
-Los permisos se dan siempre con un clic, nunca con la voz: así una tele encendida no puede aprobar nada.
+Los permisos se dan siempre con un clic, nunca con la voz: así una tele encendida no puede aprobar nada. «Sí a toda la tarea»
+aprueba de una vez los demás cambios de ese pedido dentro de `trabajo`, que siempre tienen respaldo.
 
 Habla con las voces en español de Windows (Configuración > Hora e idioma > Voz). Para cambiar algo solo en esta PC,
 crea `mi-pc.cmd` junto a `The Vision.cmd` con los nombres que aparecen en `vision/config.py`:
 
     set VISION_VOZ=Sabina
     set VISION_ESTUDIO=gpt-oss:20b
+    set VISION_PERMISOS=libre
+
+Con `VISION_PERMISOS=libre` ya no pregunta para guardar, cambiar o mover archivos de `trabajo`, abrir programas ni entrar a
+internet. Borrar, ejecutar un programa u olvidar tus notas lo pregunta siempre, porque no se puede deshacer.
 
 Si tu PC tiene 16 GB de memoria o menos, ejecuta una sola vez `setx LLAMA_ARG_CACHE_RAM 1024` y reinicia Ollama: así no
 llena la memoria con conversaciones pasadas.
