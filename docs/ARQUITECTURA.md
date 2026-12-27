@@ -47,7 +47,8 @@ código y no depende de que el modelo obedezca:
 - `computadora.abrir` solo abre programas instalados, las carpetas personales o una página `https`. Nunca ejecuta una
   orden escrita por el modelo: las de PowerShell están escritas en el código.
 - La ventana escucha solo en 127.0.0.1 y cada pedido lleva una clave que cambia en cada arranque: ni otra PC de la red
-  ni otra página abierta en el navegador pueden darle órdenes. Su navegador no puede conectarse a internet.
+  ni otra página abierta en el navegador pueden darle órdenes. La página tampoco puede: se lo
+  prohíbe su propia cabecera (`app.CABECERAS`).
 - Un programa ejecutado **sí** puede salir de `trabajo`: lo único que lo frena es que leas el código antes de aprobar.
 
 Actualiza este archivo en el mismo pull request que cambie la estructura.

@@ -1,4 +1,6 @@
+import contextlib
 import http.client
+import io
 import json
 import re
 import threading
@@ -141,6 +143,14 @@ class Seguridad(Ventana):
         self.assertEqual(self.pedir("/oir", b"", Content_Length=str(app.MAX_CUERPO + 1)).status, 403)
 
 
+    def test_edge_no_avisa_de_una_opcion_que_no_admite(self):
+        """Con --host-resolver-rules mostraba «riesgos de estabilidad y seguridad» encima de la conversación."""
+        with patch.object(app.subprocess, "run") as abrir, patch.object(app, "_navegador", return_value="msedge"):
+            app._abrir_ventana("http://127.0.0.1:1/#clave")
+        self.assertNotIn("host-resolver-rules", " ".join(abrir.call_args[0][0]))
+        self.assertIn("default-src 'none'", app.CABECERAS["Content-Security-Policy"])  # la página sigue sin salir a internet
+
+
 class Conversar(Ventana):
     def test_la_respuesta_llega_por_pedazos_y_se_recuerda(self):
         eventos = self.mandar("hola", "Hola, soy Vision.")
@@ -199,6 +209,9 @@ class Conversar(Ventana):
 
     def test_los_errores_se_ven_y_la_ventana_sigue_viva(self):
         self.assertEqual(de("error", self.mandar("hola", ollama.ErrorModelo("Falta memoria"))), ["Falta memoria"])
+        with contextlib.redirect_stderr(io.StringIO()):
+            [error] = de("error", self.mandar("hola", TypeError("'NoneType' object is not subscriptable")))
+        self.assertNotIn("NoneType", error)  # lo de adentro no le sirve a quien conversa
         with patch.object(app.traceback, "print_exc"):
             self.assertIn("por dentro", de("error", self.mandar("hola", ZeroDivisionError("uy")))[0])
         self.assertEqual(de("texto", self.mandar("hola", "Sigo.")), ["Sigo."])
@@ -669,15 +682,30 @@ class Audio(Ventana):
 class Estado(Ventana):
     def test_dice_que_falta(self):
         self.instalados = {"a"}
-        modelos = {"general": "a:latest", "codigo": "enorme:20b", "revisor": "a", "oido": "b:1"}
+        modelos = {"general": "a:latest", "codigo": "enorme:20b", "revisor": "a", "oido": "b:1", "embeddings": "e"}
         with patch.object(config, "MODELOS", modelos):
             estado = json.load(self.pedir("/estado"))
         self.assertEqual(estado, {
-            "ollama": True, "faltan": ["b:1"], "voces": ["Raul", "Sabina"], "anterior": False, "modelo": "a:latest",
+            "ollama": True, "faltan": [], "voces": ["Raul", "Sabina"], "anterior": False, "modelo": "a:latest",
             "agenda": [],
         })
         self.assertEqual(modelos["codigo"], "a:latest")  # programa el que ya está, sin bajar otro enorme
         motor.encender.assert_not_called()
+
+    def test_no_pide_descargar_si_ya_hay_un_modelo_que_sirve(self):
+        """Con gemma4:e2b instalado pedía gemma4:e4b, y a «hola» contestaba con el error de Ollama."""
+        self.instalados = {"embeddinggemma", "gemma4:e2b"}
+        modelos = {"general": "gemma4:e4b", "codigo": "gpt-oss:20b", "oido": "gemma4:e4b", "embeddings": "embeddinggemma"}
+        with patch.object(config, "MODELOS", modelos):
+            estado = json.load(self.pedir("/estado"))
+        self.assertEqual((estado["faltan"], estado["modelo"]), ([], "gemma4:e2b"))
+        self.assertEqual(modelos["oido"], "gemma4:e2b")
+
+    def test_en_una_pc_nueva_si_ofrece_descargarlos(self):
+        self.instalados = set()
+        modelos = {"general": "a", "codigo": "enorme:20b", "oido": "a", "embeddings": "e"}
+        with patch.object(config, "MODELOS", modelos):
+            self.assertEqual(json.load(self.pedir("/estado"))["faltan"], ["a", "e"])  # y no los tres: programa el mismo
 
     def test_avisa_cuando_el_modelo_ya_esta_cargado(self):
         self.assertEqual(self.pedir("/cargar", {}).status, 200)

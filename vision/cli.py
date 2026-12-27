@@ -1,5 +1,5 @@
 """Interfaz de consola."""
-from . import agente, config, programador, router
+from . import agente, config, motor, programador, router
 from .memoria import Memoria
 from .ollama import ErrorModelo
 from .rag import Indice
@@ -41,6 +41,7 @@ def turno(texto, memoria, indice):
 def main():
     config.DOCUMENTOS.mkdir(exist_ok=True)
     config.TRABAJO.mkdir(exist_ok=True)
+    motor.elegir(motor.instalados() or config.MODELOS.values())  # si falta un modelo, usa otro de los que hay
     memoria, indice = Memoria(), Indice()
     print("The Vision en tu PC. Escribe /ayuda para ver los comandos.")
     while True:

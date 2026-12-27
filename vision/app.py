@@ -19,7 +19,7 @@ import sys
 import threading
 import traceback
 import webbrowser
-from datetime import date
+from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
@@ -165,6 +165,7 @@ GUSTOS = {
     r"apagate|cierrate|(?:apaga|cierra) (?:the )?vision":
         ({}, "Para apagarme, cierra esta ventana: ahí suelto la memoria de tu tarjeta gráfica."),
 }
+FALLO = "Algo me falló por dentro. Inténtalo otra vez y, si vuelve a pasar, cierra esta ventana y ábrela de nuevo."
 CABECERAS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
                                "img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -173,6 +174,16 @@ CABECERAS = {
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "no-store",
 }
+
+
+def _anotar_fallo():
+    """Lo técnico va a un archivo: quien conversa no lo necesita, y al abrirla con doble clic no hay consola donde verlo."""
+    traceback.print_exc()
+    with contextlib.suppress(OSError):
+        ruta = config.TRABAJO / herramientas.RESERVADA / "errores.log"
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        with ruta.open("a", encoding="utf-8") as archivo:
+            archivo.write(f"\n{datetime.now():%Y-%m-%d %H:%M:%S}\n{traceback.format_exc()}")
 
 
 class Turno:
@@ -267,9 +278,9 @@ class Turno:
             pass  # la página ya sabe que lo detuvo
         except ollama.ErrorModelo as error:
             self.eventos.put({"tipo": "error", "texto": str(error)})
-        except Exception as error:  # noqa: BLE001 - la página no puede quedarse esperando para siempre
-            traceback.print_exc()
-            self.eventos.put({"tipo": "error", "texto": f"Algo falló por dentro: {error}"})
+        except Exception:  # noqa: BLE001 - la página no puede quedarse esperando para siempre
+            _anotar_fallo()
+            self.eventos.put({"tipo": "error", "texto": FALLO})
         finally:
             self.eventos.put({"tipo": "fin"})
 
@@ -602,13 +613,7 @@ class Cabina:
             self._ollama = motor.encender()
             hay = motor.instalados()
 
-        def falta(modelo):
-            return modelo.removesuffix(":latest") not in (hay or ())
-
-        for rol in ("codigo", "revisor", "estudio"):  # sin ese modelo, programa el mismo que conversa: así no hay que bajar otro
-            if hay is not None and falta(config.MODELOS.get(rol, "")):
-                config.MODELOS[rol] = config.MODELOS["general"]
-        faltan = [modelo for modelo in dict.fromkeys(config.MODELOS.values()) if falta(modelo)]
+        faltan = [] if hay is None else motor.elegir(hay)
         voces = []
         with contextlib.suppress(ErrorVoz):
             voces = self.voz.preparar()
@@ -797,7 +802,6 @@ def _abrir_ventana(direccion):
         "--autoplay-policy=no-user-gesture-required",  # para que pueda hablar sin que hagas clic antes
         # Que manos libres siga atento con la ventana minimizada o tapada por un juego.
         "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
-        "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",  # esta ventana no puede salir a internet
     ], check=False)
     return True
 

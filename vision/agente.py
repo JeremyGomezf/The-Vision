@@ -517,12 +517,12 @@ def _chat(modelo, mensajes, pantalla, esquemas=None, sin_pensar=False):
         try:
             return ollama.chat(modelo, mensajes, esquemas, **opciones)
         except ollama.ErrorModelo as error:
-            if esquemas and "does not support tools" in str(error):
+            if esquemas and "does not support tools" in error.detalle:
                 raise SinHerramientas(
                     f"{modelo} no sabe usar herramientas, así que no sirve para /agente. "
                     "En ollama.com/library, los que sí saben llevan la etiqueta «tools»."
                 ) from error
-            if not MAL_PEDIDA.search(str(error)):
+            if not MAL_PEDIDA.search(error.detalle):
                 raise
             pantalla.borrar()  # lo que alcanzó a decir; casi siempre le sale bien a la segunda
     raise ollama.ErrorModelo("El modelo se enredó con una herramienta. Pídelo otra vez, quizá con otras palabras.")

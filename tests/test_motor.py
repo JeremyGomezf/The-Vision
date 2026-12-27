@@ -52,6 +52,22 @@ class Motor(unittest.TestCase):
         with patch.object(config, "OLLAMA", "http://127.0.0.1:9"):
             self.assertIsNone(motor.instalados())
 
+    def test_usa_los_modelos_que_ya_estan(self):
+        """El que falta se cambia por el mejor de los que hay. Solo falta algo si no hay ninguno que converse."""
+        def elegir(*hay, **pedidos):
+            with patch.object(config, "MODELOS", {"embeddings": "embeddinggemma", **pedidos}):
+                return motor.elegir(set(hay)), {rol: m for rol, m in config.MODELOS.items() if rol != "embeddings"}
+
+        pedidos = {"general": "gemma4:e4b", "codigo": "gpt-oss:20b", "oido": "gemma4:e4b"}
+        dos = "gemma4:e2b", "embeddinggemma"
+        self.assertEqual(elegir(*dos, **pedidos), ([], dict.fromkeys(pedidos, "gemma4:e2b")))
+        self.assertEqual(elegir("gemma4:e4b", "gpt-oss:20b", *dos, **pedidos), ([], pedidos))
+        # Otro cualquiera también conversa, pero para oír hace falta uno que entienda audio.
+        self.assertEqual(elegir("otro:4b", *dos, **pedidos)[1]["general"], "gemma4:e2b")
+        self.assertEqual(elegir("otro:4b", "embeddinggemma", **pedidos), ([], dict.fromkeys(pedidos, "otro:4b")))
+        self.assertEqual(elegir("embeddinggemma", **pedidos)[0], ["gemma4:e4b"])
+        self.assertEqual(elegir(**pedidos)[0], ["gemma4:e4b", "embeddinggemma"])
+
     def test_carga_con_el_mismo_contexto_que_usa_al_conversar(self):
         motor.cargar("b:4b")  # con otro, Ollama lo cargaría de nuevo en la primera pregunta
         self.assertEqual(Ollama.pedidos, [("/api/generate", {"model": "b:4b", "options": {"num_ctx": config.CONTEXTO}})])
