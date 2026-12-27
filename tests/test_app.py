@@ -143,6 +143,21 @@ class Seguridad(Ventana):
         self.assertEqual(self.pedir("/oir", b"", Content_Length=str(app.MAX_CUERPO + 1)).status, 403)
 
 
+    def test_se_abre_con_chrome(self):
+        """Edge solo si no hay otro. Cada uno con su carpeta."""
+        chrome, edge = (self.carpeta / ruta for ruta in ("Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe"))
+        with (
+            patch.dict(app.os.environ, {"ProgramFiles(x86)": "", "ProgramFiles": str(self.carpeta), "LOCALAPPDATA": ""}),
+            patch.object(app.shutil, "which", return_value=None), patch.object(app.subprocess, "run") as abrir,
+        ):
+            for programa, carpeta in (edge, "edge"), (chrome, "chrome"):
+                programa.parent.mkdir(parents=True)
+                programa.touch()
+                self.assertTrue(app._abrir_ventana("http://127.0.0.1:1/#clave"))
+                orden = abrir.call_args[0][0]
+                self.assertEqual(orden[0], str(programa))
+                self.assertIn(f"--user-data-dir={app.PERFIL / carpeta}", orden)
+
     def test_edge_no_avisa_de_una_opcion_que_no_admite(self):
         """Con --host-resolver-rules mostraba «riesgos de estabilidad y seguridad» encima de la conversación."""
         with patch.object(app.subprocess, "run") as abrir, patch.object(app, "_navegador", return_value="msedge"):

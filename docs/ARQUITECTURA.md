@@ -2,7 +2,7 @@
 
 consola (`cli.py`) o ventana (`app.py`) -> selector (`router.py`) -> agente (`agente.py`) -> modelo local (`ollama.py`)
 
-La ventana es una página que sirve `app.py` y que se abre con Edge o Chrome, sin barra de direcciones. Lo que dices
+La ventana es una página que sirve `app.py` y que se abre con Google Chrome (o Edge, si no está), sin barra de direcciones. Lo que dices
 entra por `oido.py`, y cada frase de la respuesta sale por `voz.py` sin esperar a que termine de escribirse.
 
 documentos -> `lector.py` (texto por páginas) -> `rag.py` (trozos y vectores en `vision.db`) -> agente
