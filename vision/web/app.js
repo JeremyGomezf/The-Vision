@@ -1,4 +1,5 @@
 import { acomodar, guardar, gustos, prepararAjustes } from "./ajustes.js";
+import { ZONAS, llenar, olvidarUsos } from "./bandeja.js";
 import { colorear, copiar, escribir } from "./escrito.js";
 import { flotar, sePuedeFlotar } from "./flotante.js";
 import { capturar, preparar } from "./fotos.js";
@@ -41,6 +42,7 @@ const altavoz = new Altavoz(
 let despierta = false, cargando = false, turno = null, permiso = null, entendiendo = false, aviso = "";
 let haciendo = "", trabajando = false, inicio = 0; // en qué va el pedido, si ya usó algo de la PC y desde cuándo
 let grupo = "", señalado = ""; // las neuronas que se encargan de este pedido, y las del rótulo que tiene el cursor encima
+let zona = "", repetidos = []; // la zona que eligió al empezar, y lo que suele pedir
 let grabando = ""; // «activa» cuando le estás hablando; «espera» en manos libres, hasta oír su nombre
 let hayVoz = true, libres = false, ultimo = "";
 let sobre = 0; // hasta cuándo mostrar que se puede soltar el archivo que están arrastrando
@@ -82,7 +84,7 @@ function refrescar() {
     permiso: "Necesito tu permiso",
     hablando: "Hablando",
     pensando: entendiendo ? "Entendiendo…" : trabajando ? "Trabajando…" : "Pensando…",
-    reposo: aviso || (libres ? "Di «Vision» y lo que necesites" : charla.children.length ? "¿Algo más?" : "¿En qué te ayudo?"),
+    reposo: aviso || (zona ? ZONAS[zona][0] : libres ? "Di «Vision» y lo que necesites" : charla.children.length ? "¿Algo más?" : "¿En qué te ayudo?"),
   };
   const pistas = {
     soltar: "PDF, Word, Excel, PowerPoint, texto o una foto. No sale de tu PC",
@@ -90,6 +92,7 @@ function refrescar() {
     pensando: [cargando ? "Todavía estoy cargando el modelo" : entendiendo ? "" : haciendo, tiempo()].filter(Boolean).join(" · "),
     hablando: "Esc para que se calle",
     reposo: cargando ? "Cargando el modelo. Ya puedes pedir algo, pero la primera respuesta tarda"
+      : zona ? "Toca una, o dímelo con tus palabras"
       : libres ? "El micrófono está abierto. Lo que no empiece por su nombre se descarta" : "Mantén la barra espaciadora y habla, o escríbelo",
   };
   document.body.dataset.estado = ahora;
@@ -106,7 +109,7 @@ function refrescar() {
   $("voz").ariaPressed = String(gustos.voz);
   $("pensar").ariaPressed = String(gustos.pensar);
   $("libres").ariaPressed = String(libres);
-  const encendido = ahora === "pensando" ? grupo : ahora === "reposo" ? señalado : "";
+  const encendido = ahora === "pensando" ? grupo : ahora === "reposo" ? señalado || zona : "";
   moverNucleo(ahora, encendido);
   moverLinea(ahora);
   moverFlotante?.(ahora, permiso ? "Toca para ver el permiso" : titulos[ahora], ahora === "reposo" || ahora === "hablando" ? dicho : "", encendido);
@@ -206,6 +209,7 @@ async function preguntar(texto, documentos) {
   }
   let nodo = null, escrito = "", frases = [], ideas = {};
   haciendo = dicho = señalado = "";
+  elegirZona("");
   trabajando = false;
   grupo = imagenes.length ? "ver" : documentos ? "palabras" : quienSeEncarga(texto);
   inicio = performance.now();
@@ -282,6 +286,7 @@ function nueva() {
   fotos.replaceChildren();
   $("seguir").hidden = !charla.children.length; // por si la cerró sin querer
   charla.replaceChildren();
+  elegirZona("");
   conCharla(false);
   ordenar("/nueva").catch((error) => avisar(error.message));
   campo.focus();
@@ -412,7 +417,12 @@ addEventListener("paste", (evento) => {
   evento.preventDefault();
   darArchivos([...files]);
 });
-$("adjuntar").onclick = $("leer").onclick = () => $("archivos").click();
+const TODOS = $("archivos").accept;
+function pedirArchivos(cuales = TODOS) {
+  $("archivos").accept = cuales;
+  $("archivos").click();
+}
+$("adjuntar").onclick = () => pedirArchivos();
 $("archivos").onchange = () => {
   darArchivos([...$("archivos").files]);
   $("archivos").value = ""; // para poder elegir otra vez el mismo
@@ -555,7 +565,25 @@ $("voz").onclick = () => {
 $("pensar").onclick = () => { guardar({ pensar: !gustos.pensar }); refrescar(); };
 $("nueva").onclick = nueva;
 $("seguir").onclick = () => seguir().catch((error) => avisar(error.message));
-for (const rotulo of document.querySelectorAll(".rotulo:not([id])")) rotulo.onclick = () => preguntar(rotulo.lastElementChild.textContent);
+for (const rotulo of document.querySelectorAll(".rotulo")) rotulo.onclick = () => elegirZona(rotulo.dataset.grupo === zona ? "" : rotulo.dataset.grupo);
+
+/** Enciende sus neuronas y muestra lo que se puede pedir ahí. Sin zona, lo que la persona usa más. */
+function elegirZona(cual) {
+  zona = cual;
+  for (const rotulo of document.querySelectorAll(".rotulo")) rotulo.ariaPressed = String(rotulo.dataset.grupo === zona);
+  document.body.classList.toggle("en-zona", Boolean(zona));
+  llenar($("bandeja"), zona, repetidos, $("seguir").hidden ? 4 : 3, (pedido) => {
+    if (pedido === "foto") return pedirArchivos("image/*");
+    if (pedido === "documento") return pedirArchivos(TODOS.replace("image/*,", ""));
+    if (pedido === "ventana") return $("pantalla").click();
+    if (!pedido.includes("…")) return preguntar(pedido);
+    campo.value = pedido.replace("…", ""); // la persona lo completa donde estaban los puntos
+    campo.focus();
+    campo.setSelectionRange(pedido.indexOf("…"), pedido.indexOf("…"));
+    campo.oninput();
+  });
+  refrescar();
+}
 
 $("pedido").onsubmit = (evento) => {
   evento.preventDefault();
@@ -574,6 +602,7 @@ function teclas(evento) {
   if (evento.type === "keyup") return evento.key === " " && soltar();
   if (evento.key === " " && !evento.repeat) presionar();
   if (evento.key === "Escape") {
+    if (zona) elegirZona("");
     microfono.cancelar();
     detener();
   }
@@ -611,10 +640,13 @@ async function despertar() {
   $("agenda").textContent = datos.agenda.length ? `Me pediste recordar: ${datos.agenda.join("; ")}` : "";
   prepararAjustes(datos, () => { altavoz.callar(); altavoz.decir("Así sueno. ¿Qué te parece?"); }, () => {
     nueva();
-    ordenar("/olvidar").then(() => { $("seguir").hidden = true; avisar("Borré el historial y las notas"); });
+    olvidarUsos();
+    repetidos = [];
+    ordenar("/olvidar").then(() => { $("seguir").hidden = true; elegirZona(""); avisar("Borré el historial y las notas"); });
   });
+  repetidos = datos.repetidos;
   despierta = true;
-  refrescar();
+  elegirZona("");
   if (!datos.ollama) agregar("p", "error", "Ollama no responde. Si no lo tienes, instálalo desde ollama.com. Después vuelve a abrir esta ventana.");
   else if (datos.faltan.length) ofrecerDescarga(datos.faltan);
   else await cargar();

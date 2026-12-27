@@ -106,6 +106,11 @@ SI_LO_GUARDA = re.compile(
     rf"(?:(?:y|oye) )*(?:donde )?(?:guardas|almacenas|registras|se guardan?|quedan? guardad[oa]s?) (?:{_LO_DICHO}|(?:el|un|mi) historial)"
     r"|(?:y )?que (?:cosas )?guardas(?: de mi)?"
 )
+# «¿Qué documentos tengo?»: está en el índice, y el modelo no lo mira.
+MIS_DOCUMENTOS = re.compile(
+    r"(?:(?:que|cuales|cuantos) (?:son )?(?:mis )?(?:documentos|apuntes)(?: (?:tengo|tienes|hay|has leido|leiste|te (?:di|he dado)))?"
+    r"(?: (?:aqui|leidos|guardados))?|(?:dime|muestrame|lista) (?:cuales son )?mis (?:documentos|apuntes)|que has leido)"
+)
 SOLO_AQUI = (
     "Sí, pero solo en esta PC: lo que conversamos, tus notas y los documentos que me dejas. El sonido y las fotos no los "
     "guardo. «Olvida todo» borra la conversación y las notas. Los documentos los borras tú, de la carpeta documentos."
@@ -142,7 +147,7 @@ PIDE_PANTALLA = re.compile(
     r" (?:lo que (?:hay|tengo|sale|dice) en )?(?:mi|la|esta) pantalla\b(?! de)"
 )
 MUESTRAMELA = (
-    "Muéstramela: toca el botón de la pantalla, junto a donde escribes, y elige qué ventana quieres que mire. "
+    "Muéstramela: toca el botón de la pantalla, debajo de donde escribes, y elige qué ventana quieres que mire. "
     "También puedes pegar una captura."
 )
 RECORDAR = re.compile(r"(?:recuerda|acu[eé]rdate de|no olvides) que\s+(.+)", re.IGNORECASE | re.DOTALL)
@@ -354,6 +359,12 @@ class Turno:
             respuesta = gusto[1]
             self.mostrar(respuesta)
         elif respuesta := NADIE_MAS if QUIEN_LO_VE.fullmatch(dicho) else SOLO_AQUI if SI_LO_GUARDA.fullmatch(dicho) else "":
+            self.mostrar(respuesta)
+        elif MIS_DOCUMENTOS.fullmatch(dicho):
+            suyos = charla.indice.suyos()
+            respuesta = "\n".join(["Ya leí estos:\n", *(f"- {nombre}" for nombre in suyos)]) if suyos else (
+                "Todavía no me diste ninguno. Suéltalo en esta ventana y lo leo."
+            )
             self.mostrar(respuesta)
         elif REPITE.fullmatch(dicho):
             dichas = (m["content"] for m in reversed(charla.historial) if m["role"] == "assistant" and m["content"])
@@ -640,10 +651,11 @@ class Cabina:
             voces = self.voz.preparar()
         memoria = Memoria()
         anterior, cercanas = bool(memoria.recientes(1)), agenda.cercanas(memoria.notas(), date.today())
+        repetidos = memoria.repetidos()
         memoria.cerrar()
         return {
             "ollama": hay is not None, "faltan": faltan, "voces": voces, "anterior": anterior,
-            "modelo": config.MODELOS["general"], "agenda": cercanas,
+            "modelo": config.MODELOS["general"], "agenda": cercanas, "repetidos": repetidos,
         }
 
     def cerrar(self):

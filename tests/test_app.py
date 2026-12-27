@@ -13,6 +13,7 @@ from urllib.parse import quote
 from apoyo import ConCarpeta, sin_apertura
 from vision import agente, app, certeza, computadora, config, lector, motor, oido, ollama, programador, tablas
 from vision.memoria import Memoria
+from vision.texto import normalizar, palabras
 from vision.voz import ErrorVoz
 
 
@@ -764,7 +765,7 @@ class Estado(Ventana):
             estado = json.load(self.pedir("/estado"))
         self.assertEqual(estado, {
             "ollama": True, "faltan": [], "voces": ["Raul", "Sabina"], "anterior": False, "modelo": "a:latest",
-            "agenda": [],
+            "agenda": [], "repetidos": [],
         })
         self.assertEqual(modelos["codigo"], "a:latest")  # programa el que ya está, sin bajar otro enorme
         motor.encender.assert_not_called()
@@ -837,7 +838,47 @@ class Estado(Ventana):
         motor.soltar.assert_called_with(None)
 
 
+    def test_cada_boton_de_la_bandeja_hace_lo_que_dice(self):
+        """Los que no pasan por el modelo tienen que cumplirse con esas mismas palabras."""
+        pagina = (app.WEB / "bandeja.js").read_text(encoding="utf-8")
+        ejemplos = {
+            "Pon música de …": "Karol G", "Busca el clima de …": "Quito", "Busca en Google …": "recetas", "Abre …": "Word",
+            "Pon el volumen al …": "40", "Toma una captura de pantalla": "", "¿Cuánto es …?": "12 * 8", "¿Cuánto es el 15 % de …?": "80",
+            "¿Cuántos días faltan para el …?": "14 de enero", "¿Qué día cae el …?": "14 de enero", "¿Cuántas libras son … kilos?": "70",
+            "Recuerda que …": "tengo examen", "¿Qué tengo pendiente?": "", "¿Qué documentos tengo?": "",
+            "Hazme una guía de estudio sobre …": "el agua", "Hazme un programa que …": "sume dos números",
+        }
+        for pedido, ejemplo in ejemplos.items():
+            with self.subTest(pedido):
+                self.assertIn(f'"{pedido}"', pagina)
+                dicho = pedido.replace("…", ejemplo)
+                orden = normalizar(computadora._sin_adornos(dicho))
+                self.assertTrue(
+                    any(re.fullmatch(patron, orden) for patron in computadora.ORDENES) or app.cuenta_directa(dicho)
+                    or app.medida_directa(dicho) or app.agenda.fecha_directa(dicho, date(2026, 12, 25))
+                    or app.agenda.notas_directas(dicho, [], date(2026, 12, 25)) or app.RECORDAR.fullmatch(dicho)
+                    or app.MIS_DOCUMENTOS.fullmatch(palabras(dicho)) or app.estudio.tema_de(dicho) or programador.archivo_para(dicho)
+                )
+
+    def test_dice_que_documentos_le_dio(self):
+        self.assertIn("Todavía no me diste ninguno", "".join(de("texto", self.mandar("¿Qué documentos tengo?"))))
+        with patch.object(app.rag.Indice, "_nombres", return_value=["conocimientos/python.md", "redes.pdf"]):
+            respuesta = "".join(de("texto", self.mandar("¿Qué documentos has leído?")))
+        self.assertIn("redes.pdf", respuesta)
+        self.assertNotIn("python.md", respuesta)
+
+
 class Memorias(Ventana):
+    def test_tiene_a_mano_lo_que_mas_pide(self):
+        memoria = Memoria()
+        self.addCleanup(memoria.cerrar)
+        for pedido in (
+            "Abre Word", "hola", "¿Qué hora es?", "abre word", "hola", "Ábrelo", "ábrelo", "/nueva", "/nueva", "¿y eso?", "¿y eso?",
+            "[con una imagen] ¿Qué dice?", "[con una imagen] ¿Qué dice?", "Pon música de Karol G", "Una sola vez", "Pon música de Karol G",
+        ):
+            memoria.guardar("user", pedido)
+        self.assertEqual(json.load(self.pedir("/estado"))["repetidos"], ["Pon música de Karol G", "abre word"])
+
     def test_comparte_la_memoria_de_la_consola(self):
         self.mandar("hola", "Hola.")
         memoria = Memoria()

@@ -255,6 +255,10 @@ class Indice:
         """El documento del que habla la persona, o None."""
         return _nombrado(pregunta, self._nombres())
 
+    def suyos(self):
+        """Los documentos que dio la persona, sin los conocimientos que ya venían."""
+        return [nombre for nombre in self._nombres() if not nombre.startswith("conocimientos/")]
+
     def _nombres(self):
         return [nombre for nombre, in self.db.execute("SELECT DISTINCT documento FROM trozos ORDER BY documento")]
 

@@ -21,6 +21,8 @@ Se abre con `The Vision.cmd` o con `python -m vision.app`. Abre Ollama si está 
 tarjeta gráfica. Le basta con `gemma4:e4b` y `embeddinggemma`: si no tienes gpt-oss, programa el mismo modelo que
 conversa.
 
+- **Tocar:** los cinco botones que rodean al núcleo («Crear», «Calcular», «Explicar», «Tu PC» y «Mirar») muestran lo que se
+  puede pedir en cada uno. Si terminan en «…», falta que completes la frase. Al abrir salen los que más usas.
 - **Hablar:** mantén la barra espaciadora (o el núcleo) mientras hablas. Con un toque corto, termina cuando te callas.
 - **Escribir** también funciona. `Esc` la calla o detiene lo que esté haciendo.
 - **Manos libres:** escucha siempre, pero solo atiende lo que empieza por «Vision». Lo demás se descarta.

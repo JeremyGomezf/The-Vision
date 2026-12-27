@@ -43,7 +43,7 @@ export function crearLinea(lienzo, onda) {
     papel.clearRect(0, 0, ancho, alto);
     papel.beginPath();
     for (let i = 0; i < PUNTOS; i++) papel.lineTo(i / (PUNTOS - 1) * ancho, alto / 2 - altura[i] * alto * 0.45);
-    const tinta = papel.createLinearGradient(0, 0, ancho, 0), viva = color(sonido ? "claro" : "vivo"), apagada = color("linea");
+    const tinta = papel.createLinearGradient(0, 0, ancho, 0), viva = color(sonido ? "claro" : "vivo"), apagada = color("fibra");
     tinta.addColorStop(0, apagada);
     if (sonido) for (const lugar of [0.25, 0.75]) tinta.addColorStop(lugar, viva);
     else if (piensa) {

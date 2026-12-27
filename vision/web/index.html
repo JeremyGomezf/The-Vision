@@ -16,19 +16,11 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       <span>Nueva</span>
     </button>
-    <button type="button" id="libres" aria-pressed="false" title="Escucha siempre y responde cuando dices «Vision»">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
-      <span>Manos libres</span>
-    </button>
-    <button type="button" id="voz" aria-pressed="true" title="Leer las respuestas en voz alta">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500l4.500 4v-13l-4.500 4z"/><path class="ondas" d="M15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></svg>
-      <span>Voz</span>
-    </button>
     <button type="button" id="flotar" title="En pequeño: queda encima de tus otras ventanas" aria-label="En pequeño" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11V6a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h6"/><circle cx="17.500" cy="16.500" r="3.500"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1.500"/><path class="lleno" d="M12 12h6.500v4.500H12z"/></svg>
     </button>
     <button type="button" id="abrir-ajustes" title="Ajustes" aria-label="Ajustes">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h8.500M17.500 7H20M4 17h2.500M11.500 17H20"/><circle cx="15" cy="7" r="2.500"/><circle cx="9" cy="17" r="2.500"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 5.5L10.6 2.9L13.4 2.9L13.7 5.5L15.4 6.2L17.4 4.6L19.4 6.6L17.8 8.7L18.5 10.3L21.1 10.6L21.1 13.4L18.5 13.7L17.8 15.3L19.4 17.4L17.4 19.4L15.4 17.8L13.7 18.5L13.4 21.1L10.6 21.1L10.3 18.5L8.7 17.8L6.6 19.4L4.6 17.4L6.2 15.3L5.5 13.7L2.9 13.4L2.9 10.6L5.5 10.3L6.2 8.6L4.6 6.6L6.6 4.6L8.6 6.2z"/><circle cx="12" cy="12" r="2.800"/></svg>
     </button>
   </header>
 
@@ -37,17 +29,16 @@
       <div id="lamina">
         <button type="button" id="nucleo" aria-label="Hablar"><canvas></canvas></button>
         <svg aria-hidden="true"></svg>
-        <button type="button" class="rotulo" data-grupo="crear"><b>Crear</b> <span>Hazme un juego de adivinar un número</span></button>
-        <button type="button" class="rotulo" data-grupo="cuentas"><b>Calcular</b> <span>¿Cuánto es el 12 % de 80?</span></button>
-        <button type="button" class="rotulo" data-grupo="palabras"><b>Explicar</b> <span>Explícame qué es una API con un ejemplo</span></button>
-        <button type="button" class="rotulo" data-grupo="pc"><b>Tu PC</b> <span>¿Cómo está mi PC?</span></button>
-        <button type="button" class="rotulo" data-grupo="ver" id="leer"><b>Mirar</b> <span>Una foto o un documento</span></button>
+        <button type="button" class="rotulo" data-grupo="crear" aria-pressed="false"><b>Crear</b> <span>Word, Excel, diapositivas, programas</span></button>
+        <button type="button" class="rotulo" data-grupo="cuentas" aria-pressed="false"><b>Calcular</b> <span>cuentas, fechas y medidas</span></button>
+        <button type="button" class="rotulo" data-grupo="palabras" aria-pressed="false"><b>Explicar</b> <span>temas, textos, traducciones</span></button>
+        <button type="button" class="rotulo" data-grupo="pc" aria-pressed="false"><b>Tu PC</b> <span>música, programas, volumen</span></button>
+        <button type="button" class="rotulo" data-grupo="ver" aria-pressed="false"><b>Mirar</b> <span>fotos, documentos, ventanas</span></button>
       </div>
       <div class="dice">
         <p id="estado" role="status">Despertando…</p>
         <p id="pista"></p>
         <p id="agenda"></p>
-        <button type="button" id="seguir" hidden>Seguir donde quedamos</button>
       </div>
     </section>
     <section id="charla" role="log" aria-label="Conversación"></section>
@@ -58,26 +49,45 @@
 
   <canvas id="linea" aria-hidden="true"></canvas>
 
+  <section class="bandeja" aria-label="Lo que puedes pedir">
+    <button type="button" id="seguir" title="Volver a la última conversación" hidden>Seguir la charla</button>
+    <div id="bandeja"></div>
+  </section>
+
   <form id="pedido">
     <div id="fotos"></div>
-    <button type="button" id="adjuntar" aria-label="Darle un documento o una foto" title="Darle un documento o una foto. También puedes soltarlos en la ventana, o pegar una captura">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.500 11.500l-7.700 7.700a4.800 4.800 0 0 1-6.800-6.800l8-8a3.200 3.200 0 0 1 4.600 4.500l-7.900 7.900a1.600 1.600 0 0 1-2.300-2.300l7.200-7.100"/></svg>
-    </button>
+    <div class="campo">
+      <textarea id="texto" rows="1" placeholder="Pídeme algo" aria-label="Escribe tu pedido"></textarea>
+      <button type="button" id="hablar" aria-label="Hablar" title="Hablar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg>
+      </button>
+      <button type="submit" id="enviar" aria-label="Enviar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path class="mandar" d="M12 19V6M5.500 12 12 5.500 18.500 12"/><path class="parar" d="M7 7h10v10H7z"/></svg>
+      </button>
+    </div>
     <input type="file" id="archivos" multiple hidden accept="image/*,.pdf,.docx,.xlsx,.xlsm,.pptx,.txt,.md,.csv,.py,.cs,.sql,.java,.kt,.js,.html,.css">
-    <button type="button" id="pantalla" aria-label="Mostrarle una ventana" title="Mostrarle una ventana o toda la pantalla: eliges cuál y la mira una sola vez">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="5" width="17" height="11.500" rx="1.500"/><path d="M9 20h6M12 16.500V20"/></svg>
-    </button>
-    <button type="button" id="pensar" aria-pressed="false" title="Pensar antes de contestar: tarda más. Úsalo si una respuesta no te convence">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 18h5M10.500 21h3M12 3a6 6 0 0 0-3.600 10.800c.7.600 1.100 1.300 1.100 2.200h5c0-.9.4-1.600 1.100-2.200A6 6 0 0 0 12 3z"/></svg>
-      <span>Pensar</span>
-    </button>
-    <textarea id="texto" rows="1" placeholder="Pídeme algo" aria-label="Escribe tu pedido"></textarea>
-    <button type="button" id="hablar" aria-label="Hablar" title="Hablar">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg>
-    </button>
-    <button type="submit" id="enviar" aria-label="Enviar">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="mandar" d="M12 19V6M5.500 12 12 5.500 18.500 12"/><path class="parar" d="M7 7h10v10H7z"/></svg>
-    </button>
+    <div class="teclas">
+      <button type="button" id="adjuntar" title="Darle un documento o una foto. También puedes soltarlos en la ventana, o pegar una captura">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.500 11.500l-7.700 7.700a4.800 4.800 0 0 1-6.800-6.800l8-8a3.200 3.200 0 0 1 4.600 4.500l-7.900 7.900a1.600 1.600 0 0 1-2.300-2.300l7.200-7.100"/></svg>
+        <span>Archivo</span>
+      </button>
+      <button type="button" id="pantalla" title="Mostrarle una ventana o toda la pantalla: eliges cuál y la mira una sola vez">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="5" width="17" height="11.500" rx="1.500"/><path d="M9 20h6M12 16.500V20"/></svg>
+        <span>Pantalla</span>
+      </button>
+      <button type="button" id="pensar" aria-pressed="false" title="Pensar antes de contestar: tarda más. Úsalo si una respuesta no te convence">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.500 18h5M10.500 21h3M12 3a6 6 0 0 0-3.600 10.800c.7.600 1.100 1.300 1.100 2.200h5c0-.9.4-1.600 1.100-2.200A6 6 0 0 0 12 3z"/></svg>
+        <span>Pensar</span>
+      </button>
+      <button type="button" id="libres" aria-pressed="false" title="Escucha siempre y responde cuando dices «Vision»">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
+        <span>Manos libres</span>
+      </button>
+      <button type="button" id="voz" aria-pressed="true" title="Leer las respuestas en voz alta">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500l4.500 4v-13l-4.500 4z"/><path class="ondas" d="M15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></svg>
+        <span>Voz</span>
+      </button>
+    </div>
   </form>
 
   <dialog id="ajustes" closedby="any" aria-labelledby="titulo-ajustes">
