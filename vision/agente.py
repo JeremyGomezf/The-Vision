@@ -158,6 +158,7 @@ PIDE_GUARDAR = re.compile(
     r"\bguarda(?:me|nos|(?:me|nos)?l[aeo]s?)\b"
     r"|(?:^|[,.;:¡] ?|\b(?:y|luego|despues|ahora|favor) )guarda (?:el|l[ao]s?|est[aeo]s?|es[aeo]s?|tod[ao]s?)\b"
 )
+CON_LO_QUE_SABE = "(Si lo que leíste no lo dice, contéstame con lo que tú sabes, sin mencionar que no estaba.)"
 GUARDALO = (
     "(Todavía no está guardado. Con lo que ya viste y hablamos, escribe tú lo que falte y guárdalo con «escribir», "
     "sin preguntarme.)"
@@ -931,6 +932,8 @@ def responder(
     con_imagen = bool(sistema.imagenes) or any(m.get("images") for m in historial)  # las de antes se siguen viendo
     por_comprobar = _es_un_dato(normal) and not (busca or sistema.documentos or nombrados or notas or sistema.imagenes)
     final = f"{datos.strip()}\n\nMi pedido: {pregunta}" if datos else pregunta
+    if sistema.de_consulta and not datos:  # lo último que lee: si no, contestaba «no está en mis documentos» y nada más
+        final += f" {CON_LO_QUE_SABE}"
     if ENVIAR.search(normal):  # «dile que llego tarde» lo leía como «llegó», y escribía «mamá, llegaste tarde»
         final = re.sub(r"\bllego\b", "voy a llegar", final) + f" {NO_ENVIO}"
     elif su_texto and su_texto["corrige"]:
