@@ -571,7 +571,7 @@ class Trabajar(ConModelo):
         leer, guardar = pide(llamada("leer", archivo="lista.txt")), llamada("escribir", archivo="lista.txt", contenido="té")
         mentira = dice("Ya le agregué té a la lista.")
         self.assertEqual(self.trabajar(leer, mentira, pide(guardar), dice("SI"), dice("Listo, lo agregué.")), "Listo, lo agregué.")
-        self.assertEqual((self.carpeta / "lista.txt").read_text(), "té")
+        self.assertEqual((self.carpeta / "lista.txt").read_text(encoding="utf-8"), "té")
         # Tampoco vale si lo intentó sin haber leído antes el archivo.
         otra = pide(llamada("escribir", archivo="lista.txt", contenido="pan"))
         self.trabajar(otra, dice("Guardé los cambios."), otra, dice("SI"), dice("Listo."))
