@@ -16,7 +16,7 @@ _SE_CAYO = re.compile(r"dial tcp|connection|EOF|terminated|unexpectedly stopped"
 
 # Lo que puede decir Ollama y cómo contárselo a la persona, que no tiene por qué leer un JSON en inglés.
 _EN_CLARO = (
-    (r"model .?[\"']([^\"'\\]+).*not found", "Me falta el modelo {0}. Se instala una sola vez, con «ollama pull {0}»."),
+    (r"model .?[\"']([^\"'\\]+).*not found", "Me falta una parte para poder pensar. Cierra mi ventana y vuelve a abrirla: te ofrezco instalarla."),
     (r"memory|allocate", "No me alcanza la memoria de la PC para pensar. Cierra algún programa pesado e inténtalo otra vez."),
     ("", "Se me cruzaron los cables y no pude contestar. Inténtalo otra vez."),
 )

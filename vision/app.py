@@ -632,6 +632,8 @@ class Cabina:
             hay = motor.instalados()
 
         faltan = [] if hay is None else motor.elegir(hay)
+        if hay is not None and not faltan:
+            motor.hacer_propio()
         voces = []
         with contextlib.suppress(ErrorVoz):
             voces = self.voz.preparar()

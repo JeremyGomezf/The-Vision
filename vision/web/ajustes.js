@@ -22,12 +22,11 @@ export function acomodar({ velocidad = 0, letra = 0, otra = false, voz = gustos.
 }
 
 /** `probar()` dice una frase con la voz elegida; `olvidar()` borra lo guardado. */
-export function prepararAjustes({ voces, modelo }, probar, olvidar) {
+export function prepararAjustes({ voces }, probar, olvidar) {
   $("quien").append(...voces.map((nombre) => new Option(nombre)));
   $("quien").value = voces.includes(gustos.quien) ? gustos.quien : voces[0];
   $("velocidad").value = gustos.velocidad;
   $("letra").value = gustos.letra;
-  $("modelo").textContent = modelo;
   $("quien").onchange = () => { guardar({ quien: $("quien").value }); probar(); };
   $("velocidad").onchange = () => { guardar({ velocidad: Number($("velocidad").value) }); probar(); };
   $("letra").oninput = () => guardar({ letra: Number($("letra").value) });

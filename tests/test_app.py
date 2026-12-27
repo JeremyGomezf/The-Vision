@@ -57,7 +57,7 @@ class Ventana(ConCarpeta):
             (config, "DOCUMENTOS", self.carpeta / ".vision"),
             (app, "LATIDO", 0.05),
             (motor, "instalados", lambda: self.instalados), (motor, "encender", Mock(return_value=None)),
-            (motor, "cargar", Mock()), (motor, "soltar", Mock()), (computadora, "memoria", lambda: None),
+            (motor, "cargar", Mock()), (motor, "soltar", Mock()), (motor, "hacer_propio", Mock()), (computadora, "memoria", lambda: None),
             (certeza, "comprobar", lambda *_: ("eso", True)),
             (computadora, "webbrowser", Mock()),  # que una prueba que falla no te abra una página
         ):
@@ -784,6 +784,18 @@ class Estado(Ventana):
         estado = json.load(self.pedir("/estado"))
         self.assertEqual((estado["ollama"], estado["voces"]), (False, []))
         motor.encender.assert_called_once()
+
+    def test_arma_su_propio_modelo_cuando_ya_hay_con_que(self):
+        for instalados, veces in ({"embeddinggemma"}, 0), (None, 0), (frozenset(config.MODELOS.values()), 1):
+            with self.subTest(instalados), patch.object(config, "MODELOS", dict(config.MODELOS)):
+                self.instalados = instalados
+                json.load(self.pedir("/estado"))
+                self.assertEqual(motor.hacer_propio.call_count, veces)
+
+    def test_la_pagina_no_nombra_el_modelo_de_base(self):
+        """Tiene su propio nombre. De quién es el de base lo dicen los créditos del README."""
+        for ruta in app.WEB.iterdir():
+            self.assertNotRegex(ruta.read_bytes().decode("utf-8", "ignore").lower(), r"gemma|qwen|gpt-oss|llama3")
 
     def test_descarga_solo_los_modelos_del_equipo(self):
         self.assertEqual(self.pedir("/descargar", {"modelo": "otro"}).status, 400)

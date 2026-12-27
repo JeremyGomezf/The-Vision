@@ -220,7 +220,7 @@ async function preguntar(texto, documentos) {
         if (!gustos.voz) altavoz.callar();
         if (evento.otra && $("quien").length < 2) avisar("Windows solo tiene una voz en español");
       } else if (evento.tipo === "modelo") {
-        haciendo = evento.nombre;
+        haciendo = "";
       } else if (evento.tipo === "error") {
         agregar("p", "error", evento.texto);
       }
@@ -615,17 +615,17 @@ const gigas = (bytes) => (bytes / 1e9).toLocaleString("es", { minimumFractionDig
 function ofrecerDescarga(modelos) {
   const tarjeta = $("descarga").content.firstElementChild.cloneNode(true);
   const [boton, barra, detalle] = ["button", "progress", ".avance"].map((cual) => tarjeta.querySelector(cual));
-  detalle.textContent = modelos.join(", ");
   boton.onclick = async () => {
     boton.hidden = true;
     barra.hidden = false;
     try {
-      for (const modelo of modelos) {
-        detalle.textContent = `Preparando ${modelo}…`;
+      for (const [i, modelo] of modelos.entries()) {
+        const parte = modelos.length > 1 ? `Parte ${i + 1} de ${modelos.length}` : "Descargando";
+        detalle.textContent = `${parte}…`;
         for await (const { tipo, texto, hecho, total } of eventos(await pedir("/descargar", { modelo }))) {
           if (tipo === "error") throw new Error(texto);
           barra.value = hecho / total;
-          detalle.textContent = `${modelo}: ${gigas(hecho)} de ${gigas(total)} GB`;
+          detalle.textContent = `${parte}: ${gigas(hecho)} de ${gigas(total)} GB`;
         }
       }
       tarjeta.replaceChildren(crear("p", "", "Todo listo. Ya puedes hablarme."));

@@ -256,14 +256,14 @@ class Contextos(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as carpeta, patch.object(config, "IDENTIDAD", Path(carpeta, "yo.md")):
             self.assertIn("Eres The Vision", recibe("¿Quién eres?"))  # sin el archivo también funciona
-            config.IDENTIDAD.write_text("Eres Ada.\n\nTe creó Lola.\n\nUsas {modelo}.\n", encoding="utf-8")
+            config.IDENTIDAD.write_text("Eres Ada.\n\nTe creó Lola.\n\nUsas gafas.\n", encoding="utf-8")
             for pregunta in (
                 "¿Quién eres?", "¿Quién te creó?", "¿Cómo funcionas?", "¿eres chatgpt?", "¿Y qué modelo usas?",
                 "¿Puedes aprender cosas nuevas?", "¿Me estás grabando?", "¿Quién más ve lo que te cuento?", "¿Funcionas sin internet?",
                 "¿Cuántos años tienes?",
             ):
                 with self.subTest(pregunta):
-                    for parte in "Eres Ada.", "Te creó Lola.", f"Usas {config.MODELOS['general']}.":
+                    for parte in "Eres Ada.", "Te creó Lola.", "Usas gafas.":
                         self.assertIn(parte, recibe(pregunta))
             self.assertIn("Eres Ada.", recibe("¿Quién descubrió América?"))
             self.assertNotIn("Lola", recibe("¿Quién descubrió América?"))

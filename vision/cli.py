@@ -41,7 +41,7 @@ def turno(texto, memoria, indice):
     tipo = router.elegir(pregunta)
     modelo = config.MODELOS[tipo]
     sistema = agente.contexto(memoria.notas(), indice.buscar(pregunta))
-    print(f"[{modelo}] pensando...")
+    print("pensando...")
     respuesta = agente.responder(modelo, pregunta, memoria.recientes(), sistema, aprobar, con_herramientas, mostrar)
     print()
     memoria.guardar("user", pregunta)
@@ -52,7 +52,8 @@ def main():
     global de_una_vez
     config.DOCUMENTOS.mkdir(exist_ok=True)
     config.TRABAJO.mkdir(exist_ok=True)
-    motor.elegir(motor.instalados() or config.MODELOS.values())  # si falta un modelo, usa otro de los que hay
+    if (hay := motor.instalados()) and not motor.elegir(hay):  # si falta un modelo, usa otro de los que hay
+        motor.hacer_propio()
     memoria, indice = Memoria(), Indice()
     print("The Vision en tu PC. Escribe /ayuda para ver los comandos.")
     while True:
