@@ -141,6 +141,20 @@ class Seguridad(Ventana):
         self.assertEqual(self.pedir("/oir", b"", Content_Length=str(app.MAX_CUERPO + 1)).status, 403)
 
 
+class Apagar(Ventana):
+    def test_siempre_hace_falta_un_clic(self):
+        for permitir in True, False:
+            with (
+                self.subTest(permitir=permitir), patch.object(computadora.sys, "platform", "win32"),
+                patch.object(computadora, "energia", return_value="Apago la PC.") as energia,
+            ):
+                eventos = self.mandar("Apaga la PC", voz=True, al_permiso=self.responder(permitir))
+                self.assertEqual(de("permiso", eventos, "pregunta"), ["¿Puedo apagar la PC?"])
+                self.assertEqual(energia.call_count, permitir)
+                self.assertEqual(de("texto", eventos), ["Apago la PC." if permitir else "De acuerdo, no la toco."])
+                self.assertEqual(self.modelo.recibido, [])
+
+
 class Conversar(Ventana):
     def test_la_respuesta_llega_por_pedazos_y_se_recuerda(self):
         eventos = self.mandar("hola", "Hola, soy Vision.")
