@@ -776,6 +776,7 @@ class Puerta(BaseHTTPRequestHandler):
         self._responder(200, {})
         with contextlib.suppress(ollama.ErrorModelo):  # solo gana tiempo: si no se puede, se lee con la primera pregunta
             agente.adelantar(config.MODELOS["general"], hablado)
+            ollama.embeddings(["Hola"])  # el que busca en los documentos tarda 2 segundos en cargar
 
     def _descargar(self, cuerpo):
         modelo = json.loads(cuerpo)["modelo"]

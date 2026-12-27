@@ -786,9 +786,13 @@ class Estado(Ventana):
                 listo.set()
                 return respuesta
 
-            with self.subTest(voz=voz), patch.object(ollama, "chat", chat):
+            with self.subTest(voz=voz), patch.object(ollama, "chat", chat), patch.object(ollama, "embeddings") as comparar:
                 self.assertEqual(self.pedir("/cargar", {"voz": voz}).status, 200)
                 self.assertTrue(listo.wait(5))
+                fin = time.monotonic() + 5
+                while not comparar.called and time.monotonic() < fin:
+                    time.sleep(0.01)
+                comparar.assert_called_once()
             motor.cargar.assert_called_with(config.MODELOS["general"])
             self.mandar("cuéntame algo", "Claro.", voz=voz)
             self.assertEqual(modelo.recibido[0][0], self.modelo.recibido[0][0])
