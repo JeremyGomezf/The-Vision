@@ -70,7 +70,8 @@ preguntas una fecha o un nombre y no está segura, lo dice y ofrece buscarlo en 
 - **`documentos/`** es su biblioteca. Lo que sueltas en la ventana queda ahí, y también puedes copiar carpetas enteras.
   Solo vuelve a leer lo que cambia. Nada de esta carpeta se sube a Git, salvo `documentos/conocimientos/`.
 - **`documentos/conocimientos/`** es lo que comparte todo el equipo, con una carpeta por tema. Cada texto empieza diciendo su
-  `Fuente:` y su `Licencia:`, y tiene que ser libre o propio.
+  `Fuente:` y su `Licencia:`, y tiene que ser libre o propio. Ya trae Ecuador, programación, redes y Python, y no hay que
+  esperar a que los lea. Si cambias o agregas uno, ejecuta `python -m vision.conocimientos` y sube también `vectores.json`.
 - **Guías:** «hazme una guía de estudio de redes.pdf» lee el documento entero, lo piensa con calma y deja un Word en
   `documentos/guias`. Desde entonces responde también con esa guía. Si no hay documentos sobre el tema la escribe de
   memoria y lo avisa al principio: eso no le enseña nada nuevo, así que compruébala. Otro modelo puede escribirlas:

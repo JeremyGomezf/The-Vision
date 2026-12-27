@@ -2,11 +2,12 @@ import math
 import os
 import re
 import unittest
+from array import array
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from apoyo import ConCarpeta
-from vision import config, lector, ollama, rag
+from vision import config, conocimientos, lector, ollama, rag
 from vision.texto import normalizar
 
 TEMAS = "examen gato puerto celula receta".split()
@@ -34,7 +35,9 @@ class Trocear(unittest.TestCase):
         self.assertEqual(rag.trocear(" \n "), [])
 
 
-class Indice(ConCarpeta):
+class ConIndice(ConCarpeta):
+    """Un índice con documentos inventados y sin Ollama."""
+
     def setUp(self):
         super().setUp()
         for objeto, nombre, valor in (
@@ -62,6 +65,8 @@ class Indice(ConCarpeta):
         self.reloj = getattr(self, "reloj", 1_700_000_000) + 10
         os.utime(ruta, (self.reloj, self.reloj))
 
+
+class Indice(ConIndice):
     def test_solo_lee_lo_que_cambia(self):
         self.cambiar("El examen es el lunes.", "a.md")
         self.cambiar("El gato duerme.", "clases/b.txt")
@@ -223,7 +228,88 @@ class SinSumprod(unittest.TestCase):
         self.assertEqual(modulo["sumprod"]([1.0, 2.0], [3.0, 4.0]), 11.0)
 
 
+class YaLeidos(ConIndice):
+    """Los vectores que van en Git: nadie espera a que su PC lea lo que ya leyó otra."""
+
+    def setUp(self):
+        super().setUp()
+        parche = patch.object(conocimientos, "ARCHIVO", self.carpeta / "conocimientos" / "vectores.json")
+        parche.start()
+        self.addCleanup(parche.stop)
+        self.addCleanup(conocimientos._guardados.cache_clear)
+        self.cambiar("El gato duerme.", "conocimientos/gatos.md")
+        self.cambiar("El examen es el lunes.", "conocimientos/examen.md")
+        self.al_dia()
+        conocimientos.guardar(self.indice, rag.para_leer)
+        conocimientos._guardados.cache_clear()
+        ollama.embeddings.reset_mock()
+
+    def test_no_se_vuelven_a_leer(self):
+        otra = rag.Indice(":memory:")
+        self.addCleanup(otra.cerrar)
+        self.assertEqual(self.al_dia(otra), [])
+        ollama.embeddings.assert_not_called()
+        self.assertEqual(self.cuantos, 2)
+        for pregunta in "¿Dónde está el gato?", "¿Cuándo es el examen?":
+            self.assertEqual(otra.buscar(pregunta), self.indice.buscar(pregunta))
+
+    def test_si_cambian_si_se_leen(self):
+        self.cambiar("El gato come.", "conocimientos/gatos.md")
+        una, dos = rag.Indice(":memory:"), rag.Indice(":memory:")
+        self.addCleanup(una.cerrar)
+        self.addCleanup(dos.cerrar)
+        self.assertEqual(self.al_dia(una), ["leyendo conocimientos/gatos.md"])
+        with patch.dict(config.MODELOS, embeddings="otro"):  # los de otro modelo no se pueden comparar
+            self.assertEqual(len(self.al_dia(dos)), 2)
+
+    def test_cuando_se_usan(self):
+        """Lo que dejó la persona va primero si dice más, y para conversar no se arrastra ninguno."""
+        cuanto = {"gatos.md": 0.0, "examen.md": 0.0, "mio.md": 0.0}
+
+        def vectores(textos):
+            return [next(([c, math.sqrt(1 - c**2)] for nombre, c in cuanto.items() if nombre in t), [1.0, 0.0]) for t in textos]
+
+        self.cambiar("El puerto 22.", "mio.md")
+        conocimientos.ARCHIVO.unlink()
+        conocimientos._guardados.cache_clear()
+        ollama.embeddings.side_effect = vectores
+        for gatos, mio, abierto, esperado in (
+            (0.6, 0.1, None, ["conocimientos/gatos.md"]), (0.4, 0.1, None, []), (0.6, 0.4, None, ["conocimientos/gatos.md"]),
+            (0.5, 0.6, None, ["mio.md"]), (0.6, 0.4, "mio.md", ["mio.md", "conocimientos/gatos.md"]),
+        ):
+            with self.subTest(gatos=gatos, mio=mio, abierto=abierto):
+                cuanto |= {"gatos.md": gatos, "mio.md": mio}
+                indice = rag.Indice(":memory:")
+                self.addCleanup(indice.cerrar)
+                indice.indexar(avisar=Mock())
+                self.assertEqual([nombre for nombre, _ in indice.buscar("¿Dónde está?", abierto, k=1)], esperado)
+
+    def test_una_palabra_rara_ayuda(self):
+        """«Fanesca» casi no se parece a nada, pero solo sale donde se explica."""
+        self.cambiar("La fanesca es una sopa.", "conocimientos/sopas.md")
+        self.al_dia()
+        ollama.embeddings.side_effect = lambda textos: [[0.33, math.sqrt(1 - 0.33**2)] + [0.0] * (len(TEMAS) - 2) for _ in textos]
+        self.indice.db.execute("UPDATE trozos SET vector = ?", (array("f", [1.0] + [0.0] * (len(TEMAS) - 1)).tobytes(),))
+        self.assertEqual(self.indice.buscar("¿Qué es la fanesca?", k=1), [("conocimientos/sopas.md", "La fanesca es una sopa.")])
+        self.assertEqual(self.indice.buscar("¿Qué es la chicha?"), [])
+
+    def test_no_se_confunden_con_los_suyos(self):
+        self.assertEqual(self.indice.buscar("¿Qué documentos tengo?")[-1], ("lista de documentos", "(ninguno todavía)"))
+        self.cambiar("El puerto 22.", "mio.md")
+        self.al_dia()
+        self.assertEqual(self.indice.buscar("¿Qué documentos tengo?")[-1], ("lista de documentos", "mio.md"))
+
+
 class Conocimientos(unittest.TestCase):
+    def test_los_vectores_estan_al_dia(self):
+        """Si falla: python -m vision.conocimientos, y sube también vectores.json."""
+        for ruta in sorted((config.RAIZ / "documentos" / "conocimientos").rglob("*.*")):
+            if ruta.suffix in lector.EXTENSIONES:
+                nombre = ruta.relative_to(config.RAIZ / "documentos").as_posix()
+                textos = [rag.para_leer(nombre, trozo) for _, texto in lector.paginas(ruta) for trozo in rag.trocear(texto)]
+                with self.subTest(nombre):
+                    self.assertEqual(len(conocimientos.vectores(nombre, textos) or ()), len(textos))
+
     def test_cada_texto_dice_de_donde_sale(self):
         """Van en Git, así que tienen que poder compartirse. Y lo que un modelo escribió de memoria no enseña nada."""
         for ruta in (config.RAIZ / "documentos" / "conocimientos").rglob("*.*"):

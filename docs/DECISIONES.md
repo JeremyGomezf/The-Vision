@@ -57,3 +57,6 @@ Una línea por decisión: fecha, qué se decidió y por qué.
 - 2026-12-26: `The Vision liviana.cmd` abre lo mismo con `gemma4:e2b`, para una PC con menos de 6 GB de tarjeta gráfica o sin ella. Los números están en `docs/EQUIPOS.md`.
 - 2026-12-26: los conocimientos del equipo van en `documentos/conocimientos/`, la única parte de esa carpeta que se sube a Git. Cada texto dice su fuente y su licencia: lo que un modelo escribe de memoria repite sus propios errores.
 - 2026-12-26: `mi-identidad.md` guarda lo de cada persona fuera de Git, como `mi-pc.cmd`.
+- 2026-12-27: los conocimientos traen sus vectores ya calculados en `vectores.json`: leer los 33 textos costó unos 12 minutos en una PC sin tarjeta gráfica, y así son 2 segundos. Van con un byte por número, y el parecido cambia en 0.001 como mucho. Si cambias un texto, `python -m vision.conocimientos` los vuelve a calcular; si se te olvida, una prueba falla.
+- 2026-12-27: de los conocimientos le llegan los trozos sin lo de alrededor. Encuentra la respuesta en 25 de 26 preguntas, igual que con ello, y el modelo lee menos de la mitad.
+- 2026-12-27: lo que la persona puso en `documentos/` va antes que los conocimientos si se parece más a la pregunta, y si solo hay conocimientos no se le dice «no está en tus documentos».
