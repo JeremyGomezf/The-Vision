@@ -2,7 +2,7 @@
 
 | Integrante | RAM | Tarjeta gráfica | Modelo que le funciona | Segundos por respuesta |
 | --- | --- | --- | --- | --- |
-| Jeremy | | | | |
+| Jeremy | 32 GB | Intel Iris Xe integrada: todo corre en el procesador, un i7-1185G7 | gemma4:e2b (27 de 28 en la evaluación) | 3.2, y empieza a contestar en 1. Si piensa antes, 23 |
 | Adrian | | | | |
 | Donovan | 16 GB | RTX 3060 Laptop, 6 GB | gemma4:e4b para todo | 0.6 (la primera, hasta 75: carga desde un disco externo) |
 

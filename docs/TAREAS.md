@@ -2,7 +2,7 @@
 
 ## Ahora
 - [ ] (todos) Instalar, correr las pruebas y anotar RAM, tarjeta gráfica y velocidad en `docs/EQUIPOS.md`
-- [ ] (Jeremy) Mostrar la respuesta palabra por palabra
+- [x] (Jeremy) Mostrar la respuesta palabra por palabra
 - [x] (Donovan) Guardar el índice de documentos en SQLite para no reindexar cada vez
 - [x] (Donovan) Armar 20 preguntas de evaluación y un script que las corra
 - [x] (Donovan) Que `/programar` se corrija solo y que el agente trabaje con respaldos y permisos claros
