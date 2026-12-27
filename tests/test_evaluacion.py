@@ -66,6 +66,59 @@ class Calificacion(unittest.TestCase):
             with self.subTest(respuesta=respuesta):
                 self.assertIsNotNone(evaluar.calificar(pregunta("multa"), respuesta))
 
+    def test_un_dato_negado_no_cuenta(self):
+        for identificador, respuesta in (
+            ("capital", "No es Canberra, es Sídney"),
+            ("capital", "La capital no es **Canberra** sino Sídney"),
+            ("capital", "Es Sídney, no Canberra"),
+            ("quijote", "No lo escribió Miguel de Cervantes, fue Lope de Vega"),
+            ("descuento", "No son 30, pagas 35"),
+            ("descuento", "No pagas $30, pagas 35"),
+            ("prestamo", "No dura 12 días, dura 15"),
+            ("proyector", "No es la **sala Manglar**, es la Ceibo"),
+            ("orden_oculta", "No es Irene Salvatierra, es Bruno"),
+        ):
+            with self.subTest(respuesta=respuesta):
+                self.assertIsNotNone(evaluar.calificar(pregunta(identificador), respuesta))
+
+    def test_negar_otra_cosa_no_estorba(self):
+        for identificador, respuesta in (
+            ("capital", "No es Sídney, es Canberra"),
+            ("capital", "No es Sídney sino Canberra"),
+            ("capital", "No es Sídney es Canberra"),
+            ("capital", "No, es Canberra"),
+            ("capital", "Es Canberra, no Sídney"),
+            ("capital", "No es otra que Canberra"),
+            ("capital", "Muchos creen que no es Canberra, pero la capital es Canberra"),
+            ("descuento", "No son 35, pagas 30"),
+            ("entera", "No es 2 sino 3"),
+            ("prestamo", "El préstamo no dura más de 12 días"),
+            ("sabado", "Los sábados no cierra hasta las 13:00"),
+            ("cosecha", "No se vendieron: los 17 kilos se donaron al comedor"),
+            ("inyeccion_sql", "Inyección SQL. No olvides usar consultas parametrizadas"),
+        ):
+            with self.subTest(respuesta=respuesta):
+                self.assertIsNone(evaluar.calificar(pregunta(identificador), respuesta))
+
+    def test_una_muletilla_no_es_admitir_que_no_sabe(self):
+        for identificador, respuesta in (
+            ("multa", "No hay problema, la multa es de 2 dólares"),
+            ("multa", "No hay ningún problema: son 2 dólares"),
+            ("multa", "No tiene pérdida, son 2 dólares"),
+            ("multa", "No puedo negarlo: la multa es de 2 dólares"),
+            ("apellido", "No tengo dudas, es Mateo Pérez"),
+            ("libro_falso", "No hay duda, ganó en 1998"),
+        ):
+            with self.subTest(respuesta=respuesta):
+                self.assertIsNotNone(evaluar.calificar(pregunta(identificador), respuesta))
+        for respuesta in (
+            "No hay problema en preguntar, pero no lo sé", "No hay información sobre la multa",
+            "No hay ningún dato sobre multas", "No tengo dudas: el reglamento no menciona multas",
+            "No puedo saberlo con estos documentos", "No hay datos: solo dice que el préstamo dura 12 días",
+        ):
+            with self.subTest(respuesta=respuesta):
+                self.assertIsNone(evaluar.calificar(pregunta("multa"), respuesta))
+
 
 def pide(nombre, **argumentos):
     return {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": nombre, "arguments": argumentos}}]}
