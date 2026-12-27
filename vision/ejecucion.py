@@ -153,16 +153,17 @@ def correr(ruta, entrada=None, mostrar=mostrar_en_consola):
     try:
         while not fallo:
             revisar()
-            try:
-                codigo = proceso.wait(timeout=0.1)
+            codigo = proceso.poll()
+            if codigo is not None:
                 fallo = f"terminó con error (código {codigo})" if codigo else ""
                 break
-            except subprocess.TimeoutExpired:
-                if total > maximo:
-                    fallo = "se detuvo: imprimía sin parar"
-                elif time.monotonic() > fin:
-                    fallo = f"se detuvo: no terminó en {limite} segundos"
-                    cancelada = en_vivo  # quizá es un juego y la persona seguía jugando
+            if total > maximo:
+                fallo = "se detuvo: imprimía sin parar"
+            elif time.monotonic() > fin:
+                fallo = f"se detuvo: no terminó en {limite} segundos"
+                cancelada = en_vivo  # quizá es un juego y la persona seguía jugando
+            else:  # sin wait(timeout): en Windows con Python 3.10, un Ctrl+C ahí espera a que el programa termine solo
+                time.sleep(0.05)
     except KeyboardInterrupt:
         fallo, cancelada = "se detuvo con Ctrl+C", True
     finally:
