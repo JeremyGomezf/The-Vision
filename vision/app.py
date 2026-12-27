@@ -788,12 +788,18 @@ class Puerta(BaseHTTPRequestHandler):
         computadora.despierta(False)
 
 
+class Servidor(ThreadingHTTPServer):
+    daemon_threads = True
+    # La página pide sus archivos de golpe. Con las 5 conexiones en espera que trae de fábrica, si la PC estaba ocupada se perdía
+    # alguno y la ventana se quedaba para siempre en «Despertando…».
+    request_queue_size = 64
+
+
 def crear_servidor(puerto=PUERTO):
     """Devuelve (servidor, dirección con la clave). La clave va tras el #, que el navegador nunca envía."""
     clave, cabina = secrets.token_urlsafe(24), Cabina()
     puerta = type("Puerta", (Puerta,), {"clave": clave, "cabina": cabina})
-    servidor = ThreadingHTTPServer(("127.0.0.1", puerto), puerta)
-    servidor.daemon_threads = True
+    servidor = Servidor(("127.0.0.1", puerto), puerta)
     servidor.cabina = cabina
     return servidor, f"http://127.0.0.1:{servidor.server_port}/#{clave}"
 

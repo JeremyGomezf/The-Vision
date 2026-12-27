@@ -3,6 +3,7 @@ import http.client
 import io
 import json
 import re
+import socket
 import threading
 import time
 from datetime import date
@@ -749,6 +750,13 @@ class Audio(Ventana):
 
 
 class Estado(Ventana):
+    def test_abre_aunque_la_pc_este_ocupada(self):
+        servidor, _ = app.crear_servidor(0)  # todavía sin atender a nadie, como con el procesador lleno
+        self.addCleanup(servidor.server_close)
+        self.addCleanup(servidor.cabina.cerrar)
+        for _ in range(len(list(app.WEB.iterdir())) + 1):  # todos los archivos de la página, y /estado
+            self.addCleanup(socket.create_connection(servidor.server_address, timeout=3).close)
+
     def test_dice_que_falta(self):
         self.instalados = {"a"}
         modelos = {"general": "a:latest", "codigo": "enorme:20b", "revisor": "a", "oido": "b:1", "embeddings": "e"}
