@@ -90,8 +90,8 @@ preguntas una fecha o un nombre y no está segura, lo dice y ofrece buscarlo en 
   memoria y lo avisa al principio: eso no le enseña nada nuevo, así que compruébala. Otro modelo puede escribirlas:
   `VISION_ESTUDIO`.
 - **`identidad.md`** dice quién es y cómo habla. La primera parte, hasta la línea en blanco, va siempre: déjala corta,
-  porque con más que leer usa peor las herramientas. Lo demás lo recuerda cuando le preguntan por sí misma: escríbelo en
-  primera persona, como lo diría ella.
+  porque con más que leer usa peor las herramientas. Lo demás lo recuerda cuando le preguntan por sí mismo: escríbelo en
+  primera persona, como lo diría él.
 - **`mi-identidad.md`** se suma a la anterior solo en tu PC, y no se sube a Git. Créala tú, con la misma forma: arriba, cómo
   quieres que te hable; después de una línea en blanco, lo que debe saber de ti.
 
@@ -149,6 +149,6 @@ respuestas antes de decidir.
 
 ## Créditos
 
-The Vision usa su propio modelo, `the-vision`. Se arma solo la primera vez que abres la ventana: nuestra identidad
+Vision usa su propio modelo, `vision`. Se arma solo la primera vez que abres la ventana: nuestra identidad
 (`identidad.md`), nuestro nombre y nuestros ajustes, sobre un modelo abierto. La meta es entrenar uno propio. Por ahora el de base
 es Gemma 4, de Google, con licencia Apache 2.0, que permite adaptarlo y ponerle otro nombre si se dice de dónde sale.

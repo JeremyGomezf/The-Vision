@@ -74,10 +74,10 @@ class Motor(unittest.TestCase):
         identidad = config.IDENTIDAD.read_text(encoding="utf-8").strip()
         hecho = {"details": {"parent_model": "b:4b"}, "system": identidad}
         for contesta, lo_arma, queda in (
-            ({"/api/create": {"status": "success"}}, True, "the-vision"),  # la primera vez
-            ({"/api/show": hecho}, False, "the-vision"),  # ya estaba
-            ({"/api/show": hecho | {"system": "Eres otra."}, "/api/create": {"status": "success"}}, True, "the-vision"),
-            ({"/api/show": {"details": {"parent_model": "a"}, "system": identidad}, "/api/create": {"status": "success"}}, True, "the-vision"),
+            ({"/api/create": {"status": "success"}}, True, "vision"),  # la primera vez
+            ({"/api/show": hecho}, False, "vision"),  # ya estaba
+            ({"/api/show": hecho | {"system": "Eres otra."}, "/api/create": {"status": "success"}}, True, "vision"),
+            ({"/api/show": {"details": {"parent_model": "a"}, "system": identidad}, "/api/create": {"status": "success"}}, True, "vision"),
             ({}, True, "b:4b"),  # si no se puede, sigue con el de base
         ):
             modelos = {"general": "b:4b", "oido": "b:4b", "codigo": "otro", "embeddings": "e"}
@@ -86,14 +86,14 @@ class Motor(unittest.TestCase):
                 motor.hacer_propio()
                 self.assertEqual(modelos, {"general": queda, "oido": queda, "codigo": "otro", "embeddings": "e"})
                 armados = [datos for ruta, datos in Ollama.pedidos if ruta == "/api/create"]
-                self.assertEqual([(a["model"], a["from"], a["system"]) for a in armados], [("the-vision", "b:4b", identidad)] * lo_arma)
+                self.assertEqual([(a["model"], a["from"], a["system"]) for a in armados], [("vision", "b:4b", identidad)] * lo_arma)
         Ollama.pedidos.clear()
-        with patch.object(config, "MODELOS", {"general": "the-vision"}):
+        with patch.object(config, "MODELOS", {"general": "vision"}):
             motor.hacer_propio()
         self.assertEqual(Ollama.pedidos, [])
         with patch.object(config, "MODELOS", {"general": "b:4b"}):  # si borraron el de base, el propio sigue sirviendo
-            self.assertEqual(motor.elegir({"the-vision"}), [])
-            self.assertEqual(config.MODELOS["general"], "the-vision")
+            self.assertEqual(motor.elegir({"vision"}), [])
+            self.assertEqual(config.MODELOS["general"], "vision")
 
     def test_carga_con_el_mismo_contexto_que_usa_al_conversar(self):
         motor.cargar("b:4b")  # con otro, Ollama lo cargaría de nuevo en la primera pregunta

@@ -55,7 +55,7 @@ def main():
     if (hay := motor.instalados()) and not motor.elegir(hay):  # si falta un modelo, usa otro de los que hay
         motor.hacer_propio()
     memoria, indice = Memoria(), Indice()
-    print("The Vision en tu PC. Escribe /ayuda para ver los comandos.")
+    print("Vision en tu PC. Escribe /ayuda para ver los comandos.")
     while True:
         try:
             texto = input("\ntu> ").strip()

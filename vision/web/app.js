@@ -29,7 +29,7 @@ async function pedir(ruta, datos, señal, cabeceras) {
   });
   if (respuesta.ok) return respuesta;
   const { error } = await respuesta.json().catch(() => ({}));
-  throw new Error(error ?? "The Vision no respondió. Cierra esta ventana y vuelve a abrirla.");
+  throw new Error(error ?? "Vision no respondió. Cierra esta ventana y vuelve a abrirla.");
 }
 
 // --- Qué está pasando
@@ -96,7 +96,7 @@ function refrescar() {
       : libres ? "El micrófono está abierto. Lo que no empiece por su nombre se descarta" : "Mantén la barra espaciadora y habla, o escríbelo",
   };
   document.body.dataset.estado = ahora;
-  document.title = permiso ? "Necesito tu permiso · The Vision" : "The Vision"; // se lee en la barra de tareas
+  document.title = permiso ? "Necesito tu permiso · Vision" : "Vision"; // se lee en la barra de tareas
   $("estado").textContent = titulos[ahora];
   $("pista").textContent = pistas[ahora] ?? "";
   // Como en los chats del teléfono: con el campo vacío hay un micrófono; al escribir, el botón de enviar.

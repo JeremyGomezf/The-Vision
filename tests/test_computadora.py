@@ -130,12 +130,12 @@ class AlFrente(SinTocarNada):
 
 
 class Ventanas(SinTocarNada):
-    """Con ventanas de mentira: anota lo que les haría."""
+    """Con ventanas de mentira: anota lo que les haría. Las dos últimas son las suyas, y esas no se tocan."""
 
     ABIERTAS = [
         (1, "Carta - Word", "WINWORD"), (2, "Notas: Bloc de notas", "Notepad"), (3, "receta de word - Google Chrome", "chrome"),
         (4, "Correo - Google Chrome", "chrome"), (5, "Bad Bunny - Tití", "Spotify"), (6, "Inicio - Personal: Microsoft\u200b Edge", "msedge"),
-        (7, "Calculadora", "ApplicationFrameHost"),
+        (7, "Calculadora", "ApplicationFrameHost"), (8, "Vision", "chrome"), (9, "Necesito tu permiso · Vision", "chrome"),
     ]
 
     def setUp(self):
@@ -158,7 +158,7 @@ class Ventanas(SinTocarNada):
                 self.assertEqual(self.hecho, [(cual, "cerrar") for cual in cuales])
 
     def test_si_no_esta_abierta_no_toca_otra(self):
-        for dicho in "", "la", "photoshop", "receta", "la puerta", "todo", "The Vision":
+        for dicho in "", "la", "photoshop", "receta", "la puerta", "todo", "Vision", "The Vision":
             with self.subTest(dicho), self.assertRaisesRegex(ValueError, "no veo"):
                 computadora.ventana("cerrar", dicho)
         with self.assertRaisesRegex(ValueError, "no conozco"):
@@ -335,7 +335,7 @@ class EstadoDeLaPC(unittest.TestCase):
                 '"svchost.exe","4","Services","0","1,048,576 K"\r\n"llama-server.exe","9","Console","1","104.858 K"\r\n'
         with patch.object(computadora.subprocess, "run") as run:
             run.return_value.stdout = lista.encode()
-            self.assertEqual(computadora.que_ocupa(), "lo que más memoria usa: chrome 1.5 GB, Windows 1.0 GB, yo misma 0.1 GB")
+            self.assertEqual(computadora.que_ocupa(), "lo que más memoria usa: chrome 1.5 GB, Windows 1.0 GB, yo mismo 0.1 GB")
             run.side_effect = OSError
             self.assertIn("No pude ver", computadora.que_ocupa())
 

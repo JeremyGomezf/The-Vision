@@ -243,7 +243,7 @@ def encontrar_ventana(nombre):
     buscado = APODOS.get(buscado, buscado)
     suyas = defaultdict(dict)
     for numero, titulo, programa in _ventanas():
-        if titulo == "The Vision":  # su ventana es de Edge: «cierra Edge» la cerraba a ella
+        if titulo.rpartition(" · ")[2] == "Vision":  # la suya la abre un navegador: «cierra Edge» la cerraba también
             continue
         # «Carta - Word», «Notas: Bloc de notas». Spotify pone ahí la canción: por eso cuenta también el nombre del programa.
         final = re.split(r" [-–—] |: ", titulo.replace("\u200b", ""))[-1]
@@ -453,7 +453,7 @@ def memoria():
 SON_DE = {
     **dict.fromkeys(("svchost", "dwm", "explorer", "Memory Compression", "System", "SearchHost"), "Windows"),
     **dict.fromkeys(("TiWorker", "TrustedInstaller"), "las actualizaciones de Windows"), "MsMpEng": "el antivirus de Windows",
-    **dict.fromkeys(("llama-server", "ollama"), "yo misma"), **dict.fromkeys(("msedge", "msedgewebview2"), "Edge"),
+    **dict.fromkeys(("llama-server", "ollama"), "yo mismo"), **dict.fromkeys(("msedge", "msedgewebview2"), "Edge"),
 }
 
 

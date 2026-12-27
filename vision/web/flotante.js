@@ -9,7 +9,7 @@ export async function flotar({ nivel, presionar, soltar, teclas, alCerrar }) {
   const ventana = await documentPictureInPicture.requestWindow({ width: 220, height: 280 });
   const hoja = ventana.document;
   const crear = (etiqueta, datos) => Object.assign(hoja.createElement(etiqueta), datos);
-  hoja.title = "The Vision";
+  hoja.title = "Vision";
   hoja.documentElement.lang = "es";
   hoja.head.append(crear("link", { rel: "stylesheet", href: new URL("estilo.css", location) }));
   hoja.body.className = "flotante";

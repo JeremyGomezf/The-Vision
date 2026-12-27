@@ -255,7 +255,7 @@ class Contextos(unittest.TestCase):
             return "\n".join(m["content"] for m in chat.call_args.args[1])
 
         with tempfile.TemporaryDirectory() as carpeta, patch.object(config, "IDENTIDAD", Path(carpeta, "yo.md")):
-            self.assertIn("Eres The Vision", recibe("¿Quién eres?"))  # sin el archivo también funciona
+            self.assertIn("Eres Vision", recibe("¿Quién eres?"))  # sin el archivo también funciona
             config.IDENTIDAD.write_text("Eres Ada.\n\nTe creó Lola.\n\nUsas gafas.\n", encoding="utf-8")
             for pregunta in (
                 "¿Quién eres?", "¿Quién te creó?", "¿Cómo funcionas?", "¿eres chatgpt?", "¿Y qué modelo usas?",

@@ -92,7 +92,7 @@ SOBRE_MI = re.compile(r"\bquien soy\b|\bme conoces\b|\bsabes (?:algo )?(?:de|sob
 # Tiene nombre propio, pero no puede negar de dónde sale: aunque se le diga, el modelo contestaba «no, no soy Gemma».
 ERES_ESE = re.compile(r"\b(?:eres|usas|sales|vienes|basad[oa]|hech[oa]|por dentro|llamas)\b.*\bgemma\d*\b")
 ARMADA_SOBRE = (
-    "Soy The Vision. Por ahora mi modelo, the-vision, está armado sobre uno abierto que hizo otra empresa: cuál es está en los "
+    "Soy Vision. Por ahora mi modelo, que se llama como yo, está armado sobre uno abierto que hizo otra empresa: cuál es está en los "
     "créditos del proyecto, en el README. La meta es entrenar uno propio."
 )
 # «Guárdame eso en un archivo». Lo de decidir el nombre ya está en las reglas, pero hace más caso junto al pedido.
@@ -372,7 +372,7 @@ def _identidad():
     """Devuelve (lo que va siempre, el resto). El resto solo se usa si preguntan: con más que leer, acierta menos."""
     siempre, resto = _partes(config.IDENTIDAD)
     suya, _ = _partes(config.MI_IDENTIDAD)
-    return " ".join(filter(None, (siempre or "Eres The Vision, un asistente que corre en la PC del usuario.", suya))), resto
+    return " ".join(filter(None, (siempre or "Eres Vision, un asistente que corre en la PC del usuario.", suya))), resto
 
 
 def _partes(ruta):

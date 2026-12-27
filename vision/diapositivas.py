@@ -217,10 +217,10 @@ def _tema():
     linea = f'<a:ln w="9525">{relleno}</a:ln>'
     efecto = "<a:effectStyle><a:effectLst/></a:effectStyle>"
     return (
-        f'<a:theme xmlns:a="{FORMATOS}/drawingml/2006/main" name="The Vision"><a:themeElements>'
-        f'<a:clrScheme name="The Vision">{colores}</a:clrScheme>'
-        f'<a:fontScheme name="The Vision"><a:majorFont>{letra}</a:majorFont><a:minorFont>{letra}</a:minorFont></a:fontScheme>'
-        f'<a:fmtScheme name="The Vision"><a:fillStyleLst>{relleno * 3}</a:fillStyleLst><a:lnStyleLst>{linea * 3}</a:lnStyleLst>'
+        f'<a:theme xmlns:a="{FORMATOS}/drawingml/2006/main" name="Vision"><a:themeElements>'
+        f'<a:clrScheme name="Vision">{colores}</a:clrScheme>'
+        f'<a:fontScheme name="Vision"><a:majorFont>{letra}</a:majorFont><a:minorFont>{letra}</a:minorFont></a:fontScheme>'
+        f'<a:fmtScheme name="Vision"><a:fillStyleLst>{relleno * 3}</a:fillStyleLst><a:lnStyleLst>{linea * 3}</a:lnStyleLst>'
         f"<a:effectStyleLst>{efecto * 3}</a:effectStyleLst><a:bgFillStyleLst>{relleno * 3}</a:bgFillStyleLst></a:fmtScheme>"
         "</a:themeElements></a:theme>"
     )

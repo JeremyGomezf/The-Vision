@@ -59,7 +59,7 @@ def elegir(hay):
 
 
 def hacer_propio():
-    """Arma «the-vision»: el modelo que conversa, con nuestro nombre, su identidad y sus ajustes dentro.
+    """Arma «vision»: el modelo que conversa, con nuestro nombre, su identidad y sus ajustes dentro.
 
     No lo entrena: los números son los mismos, así que no ocupa más disco ni hay que cargarlo otra vez. Si algo falla, se
     sigue con el de base.

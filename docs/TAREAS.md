@@ -21,5 +21,5 @@
 - [ ] (todos) Correr `python -m evaluacion` en su PC y elegir modelo con los resultados
 
 ## Después
-- [ ] (todos) Juntar ejemplos y entrenar un modelo propio. El abierto que hay debajo de `the-vision` es provisional
+- [ ] (todos) Juntar ejemplos y entrenar un modelo propio. El abierto que hay debajo de `vision` es provisional
 - [ ] (todos) Decidir si cada uno usa el modelo en su PC o se comparte una más potente (`VISION_OLLAMA`)

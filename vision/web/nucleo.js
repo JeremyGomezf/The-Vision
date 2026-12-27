@@ -1,4 +1,4 @@
-// El núcleo de The Vision, dibujado con luz: anillos rotos llenos de circuitos (JARVIS), una membrana arrugada con un estallido al
+// El núcleo de Vision, dibujado con luz: anillos rotos llenos de circuitos (JARVIS), una membrana arrugada con un estallido al
 // centro (Ultron) y, adentro, una red de neuronas que se mandan impulsos. Se enciende el grupo que está trabajando.
 
 export const GRUPOS = ["crear", "cuentas", "palabras", "ver", "pc"];

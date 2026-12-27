@@ -1,4 +1,4 @@
-// La línea entre lo que tú pones y lo que hace ella. Ahí se ve tu voz, la suya y, mientras piensa, los impulsos que la recorren.
+// La línea entre lo que tú pones y lo que hace él. Ahí se ve tu voz en claro, la suya en rojo y, mientras piensa, los impulsos que la recorren.
 
 const PUNTOS = 200;
 const IMPULSOS = [[0, 0.31], [0.4, 0.24], [0.73, 0.37]]; // dónde empieza cada uno y qué parte del camino hace por segundo
@@ -43,12 +43,12 @@ export function crearLinea(lienzo, onda) {
     papel.clearRect(0, 0, ancho, alto);
     papel.beginPath();
     for (let i = 0; i < PUNTOS; i++) papel.lineTo(i / (PUNTOS - 1) * ancho, alto / 2 - altura[i] * alto * 0.45);
-    const tinta = papel.createLinearGradient(0, 0, ancho, 0), viva = color(sonido ? "claro" : "vivo"), apagada = color("fibra");
+    const tinta = papel.createLinearGradient(0, 0, ancho, 0), viva = color(estado === "hablando" ? "rojo-claro" : "texto"), apagada = color("rojo");
     tinta.addColorStop(0, apagada);
     if (sonido) for (const lugar of [0.25, 0.75]) tinta.addColorStop(lugar, viva);
     else if (piensa) {
       const donde = IMPULSOS.map(([desde, prisa]) => (desde + tiempo * prisa) % 1.2 - 0.035).filter((x) => x > 0.03 && x < 0.97).sort((a, b) => a - b);
-      for (const x of donde) for (const [lejos, cual] of [[-0.03, apagada], [0, color("pulso")], [0.03, apagada]]) tinta.addColorStop(x + lejos, cual);
+      for (const x of donde) for (const [lejos, cual] of [[-0.03, apagada], [0, color("verde-claro")], [0.03, apagada]]) tinta.addColorStop(x + lejos, cual);
     }
     tinta.addColorStop(1, apagada);
     papel.strokeStyle = tinta;

@@ -1,4 +1,4 @@
-"""La ventana de The Vision: una página que vive solo en tu PC, con voz.
+"""La ventana de Vision: una página que vive solo en tu PC, con voz.
 
     python -m vision.app
 
@@ -850,7 +850,7 @@ def _abrir_ventana(direccion):
 
 def _salir(mensaje):
     if sys.stderr is None:  # la abrieron con doble clic: no hay una consola donde leerlo
-        ctypes.windll.user32.MessageBoxW(None, mensaje, "The Vision", 0)
+        ctypes.windll.user32.MessageBoxW(None, mensaje, "Vision", 0)
     sys.exit(mensaje)
 
 
@@ -860,11 +860,11 @@ def main():
     try:
         servidor, direccion = crear_servidor()
     except OSError:
-        _salir(f"El puerto {PUERTO} está ocupado: ¿ya tienes abierta The Vision? Si no, cambia VISION_PUERTO.")
+        _salir(f"El puerto {PUERTO} está ocupado: ¿ya tienes abierto Vision? Si no, cambia VISION_PUERTO.")
     ejecucion.consola_aparte = os.name == "nt"
     ejecucion.revisar = servidor.cabina.revisar
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
-    print("The Vision está abierta. Se cierra al cerrar su ventana o con Ctrl+C aquí.")
+    print("Vision está abierto. Se cierra al cerrar su ventana o con Ctrl+C aquí.")
     try:
         if "--sin-ventana" in sys.argv or not _abrir_ventana(direccion):
             print(f"Ábrela en tu navegador: {direccion}")
