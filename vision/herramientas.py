@@ -459,8 +459,11 @@ HERRAMIENTAS = {
 if sys.platform == "win32":
     HERRAMIENTAS |= {
         "abrir": Herramienta(
-            computadora.abrir, "Abre un programa instalado, una carpeta personal o una página web. No sirve para cerrar nada",
+            computadora.abrir, "Abre un programa instalado, una carpeta personal o una página web",
             {"nombre": "por ejemplo calculadora, descargas o wikipedia.org"}, pide_permiso=True),
+        "ventana": Herramienta(
+            computadora.ventana, "Cierra, minimiza o trae al frente un programa que ya está abierto",
+            {"accion": "cerrar, minimizar o traer", "nombre": "el programa, como word"}, pide_permiso=True),
         "sonido": Herramienta(
             computadora.sonido, "Cambia el volumen, o pausa y pasa lo que ya está sonando. No puede elegir qué suena",
             {"accion": f"un volumen de 0 a 100, o {', '.join(computadora.TECLAS)}"}),
@@ -506,6 +509,8 @@ EN_PALABRAS = {
     "restaurar": "devolver {archivo} a como estaba",
     "ejecutar_python": "ejecutar {archivo}",
     "abrir": "abrir {nombre}",
+    "ventana": "{accion} {nombre}",
+    "energia": "{accion} la PC",
     "probar_con_ejemplos": "probarlo con estos ejemplos",
     "volver_a_la_version_anterior": "devolver {archivo} a como estaba",
     "guardar_guia": "guardar la guía en {archivo}",
@@ -596,6 +601,8 @@ def detallar(nombre, argumentos):
         detalle.update(advertencia(codigo, ruta.parent))
     elif nombre == "abrir":
         detalle = {"nombre": computadora.encontrar(argumentos["nombre"])[0]}
+    elif nombre == "ventana":
+        detalle["nombre"] = computadora.encontrar_ventana(argumentos["nombre"])[0]
     return detalle
 
 

@@ -58,3 +58,5 @@ Una línea por decisión: fecha, qué se decidió y por qué.
 - 2026-12-27: si falta un modelo se usa el mejor de los que ya están, y solo se ofrece descargar si no hay ninguno que converse. Pedía 6,6 GB teniendo ya `gemma4:e2b`.
 - 2026-12-27: al abrir, Ollama lee por adelantado las reglas, las herramientas y la carpeta, que van igual en cada conversación, y no suelta el modelo hasta la media hora (`VISION_MANTENER`). En una PC sin tarjeta gráfica la primera respuesta empezaba a los 9 segundos y ahora a los 0,2.
 - 2026-12-27: la gráfica Intel Iris Xe no se usa, aunque Ollama la acepta con `OLLAMA_IGPU_ENABLE=1`: escribía 8 a 13 tokens por segundo y el procesador, 10 a 17. Cargar el modelo tardó 48 segundos.
+- 2026-12-26: apagar, reiniciar y suspender la PC se piden con palabras fijas y un clic, y el modelo no tiene cómo pedirlo: así una orden escondida en un documento ni siquiera llega a preguntarlo.
+- 2026-12-26: un programa se cierra como con la X y nunca a la fuerza, para que pregunte si quieres guardar. Por lo mismo la PC se apaga sin cuenta atrás: con una, Windows cierra todo sin preguntar.

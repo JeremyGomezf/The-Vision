@@ -43,8 +43,11 @@ Pídele las cosas con tus palabras, sin comandos:
 - **Cuentas, fechas y medidas:** «¿cuánto es el 12 % de 80?», «entro a las 8:45 y salgo a las 17:30, ¿cuántas horas son?»,
   «¿cuántos días hay entre el 3 de marzo y el 10 de agosto?», «¿cuántas libras son 80 kilos?». Las hace el programa: el
   modelo solo decide qué hay que calcular.
-- **La PC:** «abre Word», «abre descargas», «sube el volumen», «baja el brillo», «pausa la música», «toma una captura»,
+- **La PC:** «abre Word», «cierra Word», «minimiza Chrome», «trae Spotify al frente», «bloquea la PC», «abre descargas»,
+  «sube el volumen», «baja el brillo», «pausa la música», «toma una captura»,
   «¿qué hora es?». Se cumplen al momento, sin pasar por un modelo. También «¿por qué está lenta mi PC?».
+- **Apagar:** «apaga la PC», «reinicia la PC», «suspende la PC». Siempre pide un clic antes, y no cierra a la fuerza lo que
+  tengas sin guardar.
 - **Internet:** no tiene, así que no sabe el clima ni los precios de hoy. Con «busca en internet el clima de Quito» o «pon
   una canción de Karol G» abre la búsqueda en tu navegador, con tus palabras. Lo que sale ahí no lo ve.
 - **Recordar:** «recuerda que mi examen es el viernes», «¿qué tengo pendiente?», «olvida lo del examen». Anota la fecha

@@ -28,7 +28,7 @@ Las fotos no pasan por ahí: la página las prepara (`web/fotos.js`) y van con l
 | agente.py, herramientas.py, programador.py, tests/ | acciones, equipo de modelos, pruebas | Donovan |
 | app.py, web/, motor.py | ventana: servidor, página con el orbe, y preparar Ollama, sus modelos y la memoria que ocupan | Donovan |
 | voz.py, oido.py | hablar con las voces de Windows; entender lo que dices con un modelo de Ollama | Donovan |
-| computadora.py | abrir programas y páginas, manejar el sonido y el brillo, la hora aquí y en otras ciudades, y cómo está la PC | Donovan |
+| computadora.py | abrir y cerrar programas, abrir páginas, manejar el sonido y el brillo, bloquear y apagar la PC, la hora aquí y en otras ciudades, y cómo está la PC | Donovan |
 | evaluacion/ | preguntas y tareas para comparar modelos; usa `agente.py` y `rag.py` tal como el programa | Donovan |
 
 ## Seguridad
@@ -46,6 +46,8 @@ código y no depende de que el modelo obedezca:
 - Todo lo que cambia algo pasa por `herramientas.autorizar`, que muestra qué va a pasar y anota la respuesta.
 - `computadora.abrir` solo abre programas instalados, las carpetas personales o una página `https`. Nunca ejecuta una
   orden escrita por el modelo: las de PowerShell están escritas en el código.
+- Apagar, reiniciar o suspender la PC no es una herramienta del modelo: solo ocurre si la persona lo dice con esas palabras y
+  después da el permiso con un clic.
 - La ventana escucha solo en 127.0.0.1 y cada pedido lleva una clave que cambia en cada arranque: ni otra PC de la red
   ni otra página abierta en el navegador pueden darle órdenes. La página tampoco puede: se lo
   prohíbe su propia cabecera (`app.CABECERAS`).

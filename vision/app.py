@@ -52,7 +52,7 @@ AYUDA = """Pídeme lo que necesites, hablando o escribiendo. Por ejemplo:
 - Hazme un juego de adivinar un número
 - Escribe un correo para pedir una prórroga, y guárdalo
 - Haz una presentación sobre el agua, o crea un Excel con mis gastos: luz 20, agua 10
-- Abre la calculadora, baja el brillo o pon el volumen al 30
+- Abre la calculadora, cierra Word, baja el brillo o bloquea la PC
 - Pon una canción de Karol G, o busca en internet el clima de Quito
 - Recuerda que mi examen es el 14 de enero, o ¿qué tengo pendiente?
 - Habla más despacio, o cambia tu voz
@@ -329,6 +329,10 @@ class Turno:
             or medida_directa(pregunta) or herramientas.lista_directa(pregunta)
             or agenda.fecha_directa(pregunta, date.today()) or agenda.notas_directas(pregunta, notas, date.today())
         ):
+            self.mostrar(respuesta)
+        elif accion := computadora.energia_pedida(pregunta):
+            permitido = herramientas.autorizar("energia", {"accion": accion}, self.aprobar)
+            respuesta = computadora.energia(accion) if permitido else "De acuerdo, no la toco."
             self.mostrar(respuesta)
         elif gusto := next((gusto for patron, gusto in GUSTOS.items() if re.fullmatch(patron, dicho)), None):
             self.avisar("gusto", **gusto[0])
