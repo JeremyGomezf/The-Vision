@@ -307,7 +307,7 @@ void main() {
   float canto = pow(borde, 3.), filo = pow(borde, 12.);
   float cresta = pow(max(doblez(q), 0.), 22.) + .5 * pow(max(doblez(q * 2.7 + 3.1), 0.), 26.) * max(doblez(q), 0.);
   float brillo = pow(max(dot(cara, vec3(-.45, .62, .64)), 0.), 7.); // la luz que resbala por un pliegue
-  vec3 luz = VINO * (canto * .17 + brillo * .1) + VIVO * (filo * .7 + cresta * (.1 + .5 * borde)) + CLARO * (filo * filo + cresta * borde * borde * .7)
+  vec3 luz = VINO * (canto * .13 + brillo * .07) + VIVO * (filo * .7 + cresta * (.1 + .5 * borde)) + CLARO * (filo * filo + cresta * borde * borde * .7)
     + mix(VIVO, CLARO, .5) * onda * (canto * .7 + cresta * .4 + .015);
   color = vec4(aclarar(luz) * sale * (gl_FrontFacing ? 1. : .45), 0.);
 }`;
@@ -527,7 +527,7 @@ export function crearNucleo(lienzo, nivel) {
   const quieto = matchMedia("(prefers-reduced-motion: reduce)");
   const ahora = { ...ESTADOS.dormido, unido: 0, nivel: 0, promedio: 0, raton: [0, 0] };
   const ondas = new Float32Array(ONDAS * 3), giros = new Float32Array(GIROS * 9), angulos = Array(GIROS).fill(0);
-  let meta = ESTADOS.dormido, grupo = -1, tiempo = 0, antes = performance.now(), turno = 0, sinOnda = 0, raton = [0, 0];
+  let meta = ESTADOS.dormido, grupo = -1, tiempo = 0, antes = 0, turno = 0, sinOnda = 0, raton = [0, 0];
 
   ventana.addEventListener("pointermove", ({ clientX, clientY }) => { // mira hacia donde está el cursor
     const { x, y, width } = lienzo.getBoundingClientRect();
@@ -581,7 +581,7 @@ export function crearNucleo(lienzo, nivel) {
 
   function dibujar(instante) {
     ventana.requestAnimationFrame(dibujar);
-    const paso = Math.min((instante - antes) / 1000, 0.1);
+    const paso = Math.min((instante - antes) / 1000, 0.1); // cada ventana lleva su propio reloj: por eso empieza en 0
     // Mientras piensa va a la mitad de cuadros: la PC es para el modelo. Y también si nadie la está mirando.
     if (paso < (meta === ESTADOS.pensando || !hoja.hasFocus() ? 0.03 : 0.012)) return;
     antes = instante;

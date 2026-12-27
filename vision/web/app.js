@@ -2,7 +2,9 @@ import { acomodar, guardar, gustos, prepararAjustes } from "./ajustes.js";
 import { colorear, copiar, escribir } from "./escrito.js";
 import { flotar, sePuedeFlotar } from "./flotante.js";
 import { capturar, preparar } from "./fotos.js";
-import { crearOrbe } from "./orbe.js";
+import { crearLinea } from "./linea.js";
+import { crearNucleo } from "./nucleo.js";
+import { unirRotulos } from "./rotulos.js";
 import { Altavoz, Microfono } from "./sonido.js";
 
 const $ = (id) => document.getElementById(id);
@@ -38,6 +40,7 @@ const altavoz = new Altavoz(
 );
 let despierta = false, cargando = false, turno = null, permiso = null, entendiendo = false, aviso = "";
 let haciendo = "", trabajando = false, inicio = 0; // en qué va el pedido, si ya usó algo de la PC y desde cuándo
+let grupo = "", señalado = ""; // las neuronas que se encargan de este pedido, y las del rótulo que tiene el cursor encima
 let grabando = ""; // «activa» cuando le estás hablando; «espera» en manos libres, hasta oír su nombre
 let hayVoz = true, libres = false, ultimo = "";
 let sobre = 0; // hasta cuándo mostrar que se puede soltar el archivo que están arrastrando
@@ -47,8 +50,19 @@ function nivel() {
   return altavoz.nivel() || microfono.nivel() * 0.3; // en manos libres se nota apenas que está oyendo
 }
 
-const moverOrbe = crearOrbe($("orbe").firstElementChild, nivel);
-let moverFlotante = null, dicho = ""; // el orbe flotante, si está abierto, y la última frase de la respuesta
+const moverNucleo = crearNucleo($("nucleo").firstElementChild, nivel);
+const moverLinea = crearLinea($("linea"), () => (grabando ? microfono : altavoz).onda());
+let moverFlotante = null, dicho = ""; // la ventanita, si está abierta, y la última frase de la respuesta
+unirRotulos($("lamina"), moverNucleo.lugar, (cual) => { señalado = cual; refrescar(); });
+
+// Qué neuronas se encienden, según lo que pides o lo que está haciendo.
+const SE_ENCARGA = {
+  cuentas: /\d\s*(%|[-+*/x×÷]\s*\d)|\b(cu[aá]nt[oa]s?|calcula|suma|promedio|tabla|excel|kilos|libras)/i,
+  crear: /\b(haz|h[aá]zme|crea|escribe|programa|program|planific|corrig|revisando|guarda|cambia|ejecut|dise[nñ]a|dibuja)/i,
+  pc: /\b(pc|computadora|volumen|brillo|abre|abr[ií]|cierra|minimiza|apaga|reinicia|suspende|bloquea|m[uú]sica|la hora|carpeta)\b/i,
+  palabras: /\b(qu[eé]|qui[eé]n|expl[ií]ca|resum|le[ií]|leyendo|busqu[eé]|documento|apuntes|gu[ií]a)/i,
+};
+const quienSeEncarga = (texto) => Object.keys(SE_ENCARGA).find((cual) => SE_ENCARGA[cual].test(texto)) ?? "";
 
 function estado() {
   if (!despierta) return "dormido";
@@ -92,9 +106,10 @@ function refrescar() {
   $("voz").ariaPressed = String(gustos.voz);
   $("pensar").ariaPressed = String(gustos.pensar);
   $("libres").ariaPressed = String(libres);
-  $("ideas").hidden = !despierta || document.body.classList.contains("con-charla");
-  moverOrbe(ahora);
-  moverFlotante?.(ahora, permiso ? "Toca para ver el permiso" : titulos[ahora], ahora === "reposo" || ahora === "hablando" ? dicho : "");
+  const encendido = ahora === "pensando" ? grupo : ahora === "reposo" ? señalado : "";
+  moverNucleo(ahora, encendido);
+  moverLinea(ahora);
+  moverFlotante?.(ahora, permiso ? "Toca para ver el permiso" : titulos[ahora], ahora === "reposo" || ahora === "hablando" ? dicho : "", encendido);
 }
 
 function tiempo() {
@@ -120,7 +135,7 @@ function crear(etiqueta, clase, texto = "") {
 
 const calma = matchMedia("(prefers-reduced-motion: reduce)");
 
-/** Con la primera línea, el orbe se encoge y se mueve para dejarle lugar a la conversación. */
+/** Con la primera línea, el núcleo se encoge y se mueve para dejarle lugar a la conversación. */
 function conCharla(hay) {
   if (document.body.classList.contains("con-charla") === hay) return;
   const cambiar = () => { document.body.classList.toggle("con-charla", hay); refrescar(); bajar(true); };
@@ -137,6 +152,13 @@ function poner(nodo) {
 }
 
 const agregar = (etiqueta, clase, texto) => poner(crear(etiqueta, clase, texto));
+
+/** Lo que dice la persona. */
+function agregarMio(texto, clase = "") {
+  const mio = crear("div", "mio");
+  mio.append(crear("div", clase, texto));
+  return poner(mio).firstElementChild;
+}
 
 function agregarAcciones(texto, frases) {
   const acciones = $("acciones").content.firstElementChild.cloneNode(true);
@@ -172,18 +194,20 @@ async function preguntar(texto, documentos) {
   const imagenes = documentos ? [] : [...fotos.querySelectorAll("img")];
   const franjas = imagenes.length === 1 ? imagenes[0].franjas : []; // con varias no cabrían en lo que el modelo recuerda
   charla.querySelector(".ideas")?.remove();
-  if (documentos) for (const nombre of documentos) agregar("p", "mio documento", nombre);
-  else agregar("p", "mio", texto);
+  if (documentos) for (const nombre of documentos) agregarMio(nombre, "documento");
+  else {
+    const mio = agregarMio(texto);
+    if (imagenes.length) mio.prepend(crear("div", "vistas"));
+  }
   if (imagenes.length) {
-    const vistas = crear("span", "vistas");
-    vistas.append(...imagenes);
-    charla.lastElementChild.prepend(vistas);
+    charla.querySelector(".mio:last-child .vistas").append(...imagenes);
     fotos.replaceChildren();
     bajar(true);
   }
   let nodo = null, escrito = "", frases = [], ideas = {};
-  haciendo = dicho = "";
+  haciendo = dicho = señalado = "";
   trabajando = false;
+  grupo = imagenes.length ? "ver" : documentos ? "palabras" : quienSeEncarga(texto);
   inicio = performance.now();
   const reloj = setInterval(refrescar, 1000);
   refrescar();
@@ -208,6 +232,7 @@ async function preguntar(texto, documentos) {
       } else if (evento.tipo === "paso") {
         haciendo = evento.texto;
         trabajando = true;
+        grupo = quienSeEncarga(evento.texto) || grupo;
         agregar("p", "paso actual", evento.texto);
         [nodo, escrito, frases] = [null, "", []]; // lo que diga después va debajo de este paso
       } else if (evento.tipo === "permiso") {
@@ -265,7 +290,7 @@ function nueva() {
 async function seguir() {
   const { mensajes } = (await ordenar("/seguir")).find(({ tipo }) => tipo === "anterior") ?? { mensajes: [] };
   for (const { role, content } of mensajes) {
-    if (role === "user") agregar("p", "mio", content);
+    if (role === "user") agregarMio(content);
     else escribir(agregar("article", "suyo"), content);
   }
   agregar("p", "corte", "Seguimos desde aquí");
@@ -493,7 +518,7 @@ function soltar() {
 
 // --- Botones y teclas
 
-for (const boton of [$("orbe"), $("hablar")]) {
+for (const boton of [$("nucleo"), $("hablar")]) {
   boton.addEventListener("pointerdown", (evento) => {
     if (evento.button) return;
     boton.setPointerCapture(evento.pointerId);
@@ -530,7 +555,7 @@ $("voz").onclick = () => {
 $("pensar").onclick = () => { guardar({ pensar: !gustos.pensar }); refrescar(); };
 $("nueva").onclick = nueva;
 $("seguir").onclick = () => seguir().catch((error) => avisar(error.message));
-for (const idea of $("ideas").querySelectorAll("button:not([id])")) idea.onclick = () => preguntar(idea.textContent);
+for (const rotulo of document.querySelectorAll(".rotulo:not([id])")) rotulo.onclick = () => preguntar(rotulo.lastElementChild.textContent);
 
 $("pedido").onsubmit = (evento) => {
   evento.preventDefault();
@@ -544,7 +569,7 @@ $("pedido").onsubmit = (evento) => {
 
 campo.oninput = () => { calentar(); refrescar(); };
 
-/** La barra espaciadora para hablar y Esc para callarla, también desde el orbe flotante. */
+/** La barra espaciadora para hablar y Esc para callarla, también desde la ventanita. */
 function teclas(evento) {
   if (evento.type === "keyup") return evento.key === " " && soltar();
   if (evento.key === " " && !evento.repeat) presionar();
@@ -556,7 +581,7 @@ function teclas(evento) {
 
 addEventListener("keydown", (evento) => {
   if ($("ajustes").open) return;
-  const enBoton = document.activeElement?.closest("button") && document.activeElement !== $("orbe");
+  const enBoton = document.activeElement?.closest("button") && document.activeElement !== $("nucleo");
   if (evento.key === "Escape") {
     teclas(evento);
   } else if (evento.key === " " && !campo.value && !enBoton) {

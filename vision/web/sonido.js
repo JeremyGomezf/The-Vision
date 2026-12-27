@@ -49,6 +49,11 @@ export class Microfono {
     return this.#toma ? this.#nivel : 0;
   }
 
+  /** Lo último que oyó, para dibujarlo. Con null no está escuchando. */
+  onda() {
+    return this.#toma?.trozos.at(-1) ?? null;
+  }
+
   /** Devuelve el WAV, null si no se oyó a nadie, o undefined si se canceló. */
   grabar({ espera = ESPERA } = {}) {
     this.cancelar();
@@ -142,10 +147,15 @@ export class Altavoz {
     return this.#cola.length > 0 || this.#sonando !== null;
   }
 
-  nivel() {
-    if (!this.#sonando) return 0;
+  onda() {
+    if (!this.#sonando) return null;
     this.medidor.getFloatTimeDomainData(this.#muestras);
-    return Math.min(1, volumen(this.#muestras) * 4.5);
+    return this.#muestras;
+  }
+
+  nivel() {
+    const onda = this.onda();
+    return onda ? Math.min(1, volumen(onda) * 4.5) : 0;
   }
 
   /** Un eco muy corto que vuelve sobre sí mismo: le da a la voz un tono metálico. */
