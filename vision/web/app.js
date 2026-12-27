@@ -301,7 +301,7 @@ function detallar(caja, clave, valor, archivo = "") {
   }
 }
 
-function mostrarPermiso({ id, pregunta, detalle, abrible }) {
+function mostrarPermiso({ id, pregunta, detalle, abrible, dado, tarea }) {
   const tarjeta = $("permiso").content.firstElementChild.cloneNode(true);
   tarjeta.querySelector("h2").textContent = pregunta;
   // Las advertencias van primero, y lo que ya dice la pregunta no se repite.
@@ -318,13 +318,20 @@ function mostrarPermiso({ id, pregunta, detalle, abrible }) {
     permiso = null;
     refrescar();
   };
-  const responder = (permitir) => {
+  const responder = (permitir, toda = false) => {
     altavoz.callar();
     cerrar(permitir ? "Permitido" : "No permitido");
-    pedir("/permiso", { id, permitir }).catch((error) => agregar("p", "error", error.message));
+    pedir("/permiso", { id, permitir, toda }).catch((error) => agregar("p", "error", error.message));
   };
   tarjeta.querySelector(".si").onclick = () => responder(true);
   tarjeta.querySelector(".no").onclick = () => responder(false);
+  tarjeta.querySelector(".toda").onclick = () => responder(true, true);
+  tarjeta.querySelector(".toda").hidden = !tarea;
+  if (dado) { // ya lo había aprobado: solo se cuenta qué hizo
+    poner(tarjeta);
+    cerrar("Permitido");
+    return;
+  }
   permiso = { cerrar };
   poner(tarjeta);
   tarjeta.focus({ preventScroll: true }); // a la tarjeta, no al botón: la barra espaciadora no debe aprobar nada

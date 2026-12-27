@@ -17,6 +17,8 @@ CONTEXTO = int(os.environ.get("VISION_CONTEXTO", "8192"))  # tokens; súbelo si 
 MANTENER = os.environ.get("VISION_MANTENER", "30m")  # cuánto espera Ollama antes de soltar el modelo si no se usa
 TURNOS_EN_MEMORIA = 12
 MAX_PASOS_AGENTE = 12
+# Con «libre» no pregunta por lo que se puede deshacer ni para entrar a internet. Se elige en `mi-pc.cmd`, en cada PC.
+PERMISOS = os.environ.get("VISION_PERMISOS", "preguntar")
 DOCUMENTOS = RAIZ / "documentos"  # lo que la IA puede leer como referencia
 TRABAJO = RAIZ / "trabajo"  # única carpeta donde el agente toca archivos
 BASE_DATOS = RAIZ / "vision.db"
