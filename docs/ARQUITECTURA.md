@@ -28,7 +28,7 @@ Las fotos no pasan por ahí: la página las prepara (`web/fotos.js`) y van con l
 | certeza.py | comprobar si el modelo de verdad sabe una fecha o un nombre, o se lo está inventando | Donovan |
 | formulas.py | pasar las fórmulas de LaTeX a símbolos normales, incluso mientras llega la respuesta | Donovan |
 | agente.py, herramientas.py, programador.py, tests/ | acciones, equipo de modelos, pruebas | Donovan |
-| app.py, web/, motor.py | ventana: servidor, página con el orbe, y preparar Ollama, sus modelos y la memoria que ocupan | Donovan |
+| app.py, web/, motor.py | ventana: servidor, página con el núcleo, y preparar Ollama, sus modelos y la memoria que ocupan | Donovan |
 | voz.py, oido.py | hablar con las voces de Windows; entender lo que dices con un modelo de Ollama | Donovan |
 | computadora.py | abrir y cerrar programas, abrir páginas, manejar el sonido y el brillo, bloquear y apagar la PC, la hora aquí y en otras ciudades, y cómo está la PC | Donovan |
 | evaluacion/ | preguntas y tareas para comparar modelos; usa `agente.py` y `rag.py` tal como el programa | Donovan |

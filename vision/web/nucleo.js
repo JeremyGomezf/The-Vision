@@ -307,9 +307,10 @@ void main() {
   float canto = pow(borde, 3.), filo = pow(borde, 12.);
   float cresta = pow(max(doblez(q), 0.), 22.) + .5 * pow(max(doblez(q * 2.7 + 3.1), 0.), 26.) * max(doblez(q), 0.);
   float brillo = pow(max(dot(cara, vec3(-.45, .62, .64)), 0.), 7.); // la luz que resbala por un pliegue
-  vec3 luz = VINO * (canto * .13 + brillo * .07) + VIVO * (filo * .7 + cresta * (.1 + .5 * borde)) + CLARO * (filo * filo + cresta * borde * borde * .7)
+  vec3 luz = VINO * (canto * .13 + brillo * .07) + VIVO * (filo + cresta * (.1 + .5 * borde)) + CLARO * (filo * filo * 1.9 + cresta * borde * borde * .7)
     + mix(VIVO, CLARO, .5) * onda * (canto * .7 + cresta * .4 + .015);
-  color = vec4(aclarar(luz) * sale * (gl_FrontFacing ? 1. : .45), 0.);
+  float orilla = smoothstep(0., 1., (1. - borde) / max(fwidth(borde), .0001) * .7); // se apaga justo al terminar: así no se ve dentada
+  color = vec4(aclarar(luz) * orilla * sale * (gl_FrontFacing ? 1. : .45), 0.);
 }`;
 
 const TRAZO_V = `${COMUN}
@@ -497,11 +498,11 @@ export function crearNucleo(lienzo, nivel) {
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // con alfa 0 se suma; los impulsos, que llevan alfa, tapan
 
   // El dibujo va primero a una foto con más rango de luz; de ella sale el resplandor, cada vez más chico y más borroso.
+  // Sin suavizado de la tarjeta, que tardaba cuatro veces más: cada trazo ya trae sus bordes suaves.
   let fotos = null;
   function preparar(lado) {
     if (fotos?.lado === lado) return;
     for (const f of fotos?.todas ?? []) { gl.deleteTexture(f.foto); gl.deleteFramebuffer(f.marco); }
-    if (fotos) { gl.deleteRenderbuffer(fotos.lisa); gl.deleteFramebuffer(fotos.marco); }
     const formato = conRango ? gl.RGBA16F : gl.RGBA8;
     const nueva = (l) => {
       const foto = gl.createTexture(), marco = gl.createFramebuffer();
@@ -515,12 +516,7 @@ export function crearNucleo(lienzo, nivel) {
     };
     const todas = [nueva(lado)];
     for (let l = lado >> 1; l > 6 && todas.length < 7; l >>= 1) todas.push(nueva(l));
-    const lisa = gl.createRenderbuffer(), marco = gl.createFramebuffer();
-    gl.bindRenderbuffer(gl.RENDERBUFFER, lisa);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, Math.min(4, gl.getParameter(gl.MAX_SAMPLES)), formato, lado, lado);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, marco);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, lisa);
-    fotos = { lado, todas, lisa, marco };
+    fotos = { lado, todas };
   }
 
   const hoja = lienzo.ownerDocument, ventana = hoja.defaultView; // puede estar en la ventanita flotante
@@ -582,15 +578,18 @@ export function crearNucleo(lienzo, nivel) {
   function dibujar(instante) {
     ventana.requestAnimationFrame(dibujar);
     const paso = Math.min((instante - antes) / 1000, 0.1); // cada ventana lleva su propio reloj: por eso empieza en 0
-    // Mientras piensa va a la mitad de cuadros: la PC es para el modelo. Y también si nadie la está mirando.
-    if (paso < (meta === ESTADOS.pensando || !hoja.hasFocus() ? 0.03 : 0.012)) return;
+    // Mientras piensa va a la mitad de cuadros y con menos detalle: la PC es para el modelo.
+    const piensa = meta === ESTADOS.pensando;
+    if (paso < (piensa || !hoja.hasFocus() ? 0.03 : 0.012)) return;
     antes = instante;
     avanzar(paso);
 
-    const lado = Math.max(16, Math.min(1100, Math.round(lienzo.clientWidth * Math.min(ventana.devicePixelRatio, 2))));
+    const entero = Math.min(1100, lienzo.clientWidth * Math.min(ventana.devicePixelRatio, 2));
+    const lado = Math.max(16, Math.round(piensa ? Math.max(entero * 0.7, Math.min(entero, 300)) : entero));
     if (lienzo.width !== lado) lienzo.width = lienzo.height = lado;
     preparar(lado);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fotos.marco);
+    const { todas } = fotos;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, todas[0].marco);
     gl.viewport(0, 0, lado, lado);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND);
@@ -615,10 +614,6 @@ export function crearNucleo(lienzo, nivel) {
       }
     }
     gl.bindVertexArray(vacio);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fotos.marco);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fotos.todas[0].marco);
-    gl.blitFramebuffer(0, 0, lado, lado, 0, 0, lado, lado, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-    const { todas } = fotos;
     for (let i = 1; i < todas.length; i++) pasada(pinta.bajar, todas[i - 1], todas[i], false);
     for (let i = todas.length - 1; i > 1; i--) pasada(pinta.subir, todas[i], todas[i - 1], true);
     gl.useProgram(pinta.final.p);

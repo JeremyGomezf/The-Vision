@@ -12,7 +12,7 @@ export function unirRotulos(lamina, lugar, encender) {
       encender(señalado ? rotulo.dataset.grupo : "");
     };
     for (const llega of ["pointerenter", "focus"]) rotulo.addEventListener(llega, () => marcar(true));
-    for (const sale of ["pointerleave", "blur"]) rotulo.addEventListener(sale, () => marcar(false));
+    for (const sale of ["pointerleave", "blur", "click"]) rotulo.addEventListener(sale, () => marcar(false));
     return { rotulo, hilo };
   });
   let nucleo = null;

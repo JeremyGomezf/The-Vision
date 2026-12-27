@@ -21,7 +21,7 @@ Se abre con `The Vision.cmd` o con `python -m vision.app`. Abre Ollama si está 
 tarjeta gráfica. Le basta con `gemma4:e4b` y `embeddinggemma`: si no tienes gpt-oss, programa el mismo modelo que
 conversa.
 
-- **Hablar:** mantén la barra espaciadora (o el orbe) mientras hablas. Con un toque corto, termina cuando te callas.
+- **Hablar:** mantén la barra espaciadora (o el núcleo) mientras hablas. Con un toque corto, termina cuando te callas.
 - **Escribir** también funciona. `Esc` la calla o detiene lo que esté haciendo.
 - **Manos libres:** escucha siempre, pero solo atiende lo que empieza por «Vision». Lo demás se descarta.
 - **Pensar** (la bombilla): razona antes de contestar y tarda alrededor del doble. En nuestras pruebas acertó casi lo

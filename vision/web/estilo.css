@@ -152,8 +152,8 @@ main { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax
 .rotulo:is([data-grupo="palabras"], [data-grupo="pc"], [data-grupo="ver"]) { min-height: 4.1rem; } /* que las tres empiecen a la misma altura */
 
 /* Primero se arma el núcleo; después aparece lo que lo rodea. */
-#lamina > :is(.rotulo, svg) { transition: opacity .7s 1.1s, color .15s; }
-body[data-estado="dormido"] #lamina > :is(.rotulo, svg) { opacity: 0; pointer-events: none; }
+#lamina > :is(.rotulo, svg) { transition: opacity .7s 1.1s, visibility 0s 1.1s, color .15s; }
+body[data-estado="dormido"] #lamina > :is(.rotulo, svg) { opacity: 0; visibility: hidden; }
 
 @container lamina (width < 23rem) or (height < 21rem) {
   .rotulo span { display: none; }
@@ -285,7 +285,7 @@ table { border-collapse: collapse; font-size: .94em; }
 :is(th, td) { padding: .4rem .9rem .4rem 0; border-bottom: 1px solid var(--linea); text-align: left; vertical-align: top; overflow-wrap: normal; }
 th { font-family: var(--titulos); font-weight: 600; }
 
-#charla > .acciones { display: flex; gap: .1rem; margin-top: 0; padding: .1rem 0 0; color: var(--tenue); }
+#charla > .acciones { display: flex; gap: .1rem; margin: 0 0 -.5rem 1.7rem; padding-top: .1rem; color: var(--tenue); }
 .acciones button { display: grid; place-items: center; width: 2rem; height: 2rem; margin-left: -.45rem; font-size: .8rem; opacity: 0; transition: opacity .15s, color .15s; }
 .acciones button + button { margin-left: 0; }
 :is(.acciones:hover, .acciones:focus-within, .suyo:hover + .acciones, .acciones:last-child, .acciones:has(+ .ideas)) button { opacity: 1; }
