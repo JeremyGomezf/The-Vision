@@ -92,8 +92,8 @@ SOBRE_MI = re.compile(r"\bquien soy\b|\bme conoces\b|\bsabes (?:algo )?(?:de|sob
 # Tiene nombre propio, pero no puede negar de dónde sale: aunque se le diga, el modelo contestaba «no, no soy Gemma».
 ERES_ESE = re.compile(r"\b(?:eres|usas|sales|vienes|basad[oa]|hech[oa]|por dentro|llamas)\b.*\bgemma\d*\b")
 ARMADA_SOBRE = (
-    "Soy The Vision. Mi modelo, the-vision, está armado sobre uno abierto que no entrenaron mis creadores. "
-    "Cuál es y quién lo hizo está en los créditos del proyecto, en el README."
+    "Soy The Vision. Por ahora mi modelo, the-vision, está armado sobre uno abierto que hizo otra empresa: cuál es está en los "
+    "créditos del proyecto, en el README. La meta es entrenar uno propio."
 )
 # «Guárdame eso en un archivo». Lo de decidir el nombre ya está en las reglas, pero hace más caso junto al pedido.
 GUARDAR = re.compile(  # «¿guardas lo que te digo?» no pide un archivo

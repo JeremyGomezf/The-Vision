@@ -148,5 +148,5 @@ respuestas antes de decidir.
 ## Créditos
 
 The Vision usa su propio modelo, `the-vision`. Se arma solo la primera vez que abres la ventana: nuestra identidad
-(`identidad.md`), nuestro nombre y nuestros ajustes, sobre un modelo abierto. No lo entrenamos desde cero. El de base es Gemma 4, de
-Google, con licencia Apache 2.0, que permite adaptarlo y ponerle otro nombre si se dice de dónde sale.
+(`identidad.md`), nuestro nombre y nuestros ajustes, sobre un modelo abierto. La meta es entrenar uno propio. Por ahora el de base
+es Gemma 4, de Google, con licencia Apache 2.0, que permite adaptarlo y ponerle otro nombre si se dice de dónde sale.
