@@ -1,4 +1,4 @@
-# Cómo empezar (Jeremy, Adrian, Donovan)
+# Cómo empezar (Jeremy, Donovan)
 
 ## 1. Una sola vez
     git clone https://github.com/JeremyGomezf/The-Vision.git
@@ -7,7 +7,6 @@
 ## 2. Entra a tu rama
     git fetch
     git switch jeremy/streaming        (Jeremy)
-    git switch adrian/indice-sqlite    (Adrian)
     git switch donovan/evaluacion      (Donovan)
 
 ## 3. Abre tu agente (Claude Code, Goose u otro) en esta carpeta y pega esto, cambiando TU_NOMBRE

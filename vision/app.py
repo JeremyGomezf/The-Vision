@@ -93,7 +93,7 @@ _LO_DICHO = (
     r"|(?:mis|estos) (?:mensajes|notas|datos|archivos|documentos)|esto)(?: aqui)?"
 )
 QUIEN_LO_VE = re.compile(
-    r"(?:(?:y|oye) )*(?:quien(?:es)? mas lo (?:ven?|puede ver)|(?:quien(?:es)?|alguien|jeremy|adrian|donovan|mis \w+)(?: mas)?"
+    r"(?:(?:y|oye) )*(?:quien(?:es)? mas lo (?:ven?|puede ver)|(?:quien(?:es)?|alguien|jeremy|donovan|mis \w+)(?: mas)?"
     r" (?:(?:puede|podria)n? )?(?:ven?|ver|leen?|leer|saben?|saber|escuchan?|escuchar"
     rf"|entera(?:n|r)?se de)(?: de)? {_LO_DICHO})"
 )

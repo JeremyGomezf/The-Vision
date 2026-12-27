@@ -88,7 +88,7 @@ SOBRE_SI = re.compile(
     r"|\bque te (?:cuento|digo|escribo)\b|\b(?:sin|necesitas|usas|tienes) internet\b|\bprivacidad\b|\bmis datos\b|\bguardas\b"
 )
 # «¿Sabes quién soy?», «¿me conoces?», «¿quién es Jeremy?». Eso está en `mi-identidad.md`, si la persona lo escribió.
-SOBRE_MI = re.compile(r"\bquien soy\b|\bme conoces\b|\bsabes (?:algo )?(?:de|sobre) mi\b|\b(?:jeremy|adrian|donovan)\b")
+SOBRE_MI = re.compile(r"\bquien soy\b|\bme conoces\b|\bsabes (?:algo )?(?:de|sobre) mi\b|\b(?:jeremy|donovan)\b")
 # Tiene nombre propio, pero no puede negar de dónde sale: aunque se le diga, el modelo contestaba «no, no soy Gemma».
 ERES_ESE = re.compile(r"\b(?:eres|usas|sales|vienes|basad[oa]|hech[oa]|por dentro|llamas)\b.*\bgemma\d*\b")
 ARMADA_SOBRE = (
@@ -356,7 +356,7 @@ def _al_caso(pregunta, notas):
 
 def _es_un_dato(normal):
     """También «¿quién es el alcalde de Quito?», pero no «¿cuántos habitantes tiene?», que lo dice aproximado."""
-    if re.search(r"\b(?:vision|ultron|jeremy|adrian|donovan)\b", normal):  # eso está en su identidad
+    if re.search(r"\b(?:vision|ultron|jeremy|donovan)\b", normal):  # eso está en su identidad
         return False
     return bool(re.search(r"\bquien(?:es)?\b", normal) if CADUCA.search(normal) else UN_DATO.fullmatch(normal))
 

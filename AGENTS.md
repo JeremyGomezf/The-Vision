@@ -1,7 +1,7 @@
 # Reglas para cualquier agente o persona que trabaje aquí
 
 ## Proyecto
-The Vision: asistente de IA local en consola (Python 3.10+, Ollama). Equipo: Jeremy, Adrian, Donovan.
+The Vision: asistente de IA local en consola (Python 3.10+, Ollama). Equipo: Jeremy, Donovan.
 
 ## Reglas que no se rompen
 - Sin APIs de pago. El modelo corre solo en la propia PC, con Ollama. A internet sale únicamente `vision/internet.py`, para
