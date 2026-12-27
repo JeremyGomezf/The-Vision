@@ -38,7 +38,7 @@ PUERTO = int(os.environ.get("VISION_PUERTO", "8420"))  # fijo: el permiso del mi
 WEB = Path(__file__).parent / "web"
 PERFIL = config.RAIZ / ".ventana"  # navegador aparte: sin tus extensiones, cuentas ni historial
 # Escritos aquí y no con `mimetypes`: en Windows, otro programa puede haber cambiado el de .js y la página no abriría.
-TIPOS = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
+TIPOS = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".ico": "image/x-icon"}
 MAX_CUERPO = 20_000_000  # bytes: más de un minuto de voz
 MAX_DOCUMENTO = 100_000_000
 LATIDO = 5  # segundos sin novedades antes de comprobar que la ventana sigue abierta

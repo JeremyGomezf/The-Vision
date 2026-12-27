@@ -134,7 +134,7 @@ class Seguridad(Ventana):
     def test_la_pagina_no_usa_nada_de_internet(self):
         self.assertIn("default-src 'none'", self.pedir("/").getheader("Content-Security-Policy"))
         for archivo in app.WEB.iterdir():
-            texto = archivo.read_text(encoding="utf-8").replace("http://www.w3.org/2000/svg", "")
+            texto = archivo.read_bytes().decode("utf-8", "ignore").replace("http://www.w3.org/2000/svg", "")  # el ícono no es texto
             with self.subTest(archivo.name):
                 self.assertNotRegex(texto, r"https?:|src=\"//|@import|(inner|outer)HTML\s*\+?=|SpeechRecognition")
 
