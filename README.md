@@ -26,7 +26,7 @@ conversa.
 - **Hablar:** mantén la barra espaciadora (o el núcleo) mientras hablas. Con un toque corto, termina cuando te callas.
 - **Escribir** también funciona. `Esc` la calla o detiene lo que esté haciendo.
 - **Manos libres:** escucha siempre, pero solo atiende lo que empieza por «Vision». Lo demás se descarta.
-- **Pensar** (la bombilla): razona antes de contestar y tarda alrededor del doble. En nuestras pruebas acertó casi lo
+- **Infinity** (la gema): razona antes de contestar y tarda alrededor del doble. En nuestras pruebas acertó casi lo
   mismo: úsalo cuando una respuesta no te convenza.
 
 Pídele las cosas con tus palabras, sin comandos:

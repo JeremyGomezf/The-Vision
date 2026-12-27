@@ -401,6 +401,7 @@ class Conversar(Ventana):
         for pedido, cambio in (
             ("Habla más despacio", {"velocidad": -2}), ("¡Cambia tu voz!", {"otra": True}), ("Cállate", {"voz": False}),
             ("Pon la letra más grande", {"letra": 10}), ("Apágate", {}),
+            ("Activa Infinity", {"pensar": True}), ("Modo Infinity", {"pensar": True}), ("Apaga el modo infinity", {"pensar": False}),
         ):
             with self.subTest(pedido):
                 [gusto] = [e for e in self.mandar(pedido) if e["tipo"] == "gusto"]

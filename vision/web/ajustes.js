@@ -13,12 +13,12 @@ export function guardar(cambios = {}) {
 }
 
 /** «Habla más despacio», «cambia tu voz»: lo mismo que mover los controles, pero pedido en la conversación. */
-export function acomodar({ velocidad = 0, letra = 0, otra = false, voz = gustos.voz }) {
+export function acomodar({ velocidad = 0, letra = 0, otra = false, voz = gustos.voz, pensar = gustos.pensar }) {
   $("velocidad").value = gustos.velocidad + velocidad; // el control no deja pasarse de sus límites
   $("letra").value = gustos.letra + letra;
   const quien = $("quien");
   if (otra) quien.selectedIndex = (quien.selectedIndex + 1) % quien.length;
-  guardar({ voz, quien: quien.value, velocidad: Number($("velocidad").value), letra: Number($("letra").value) });
+  guardar({ voz, pensar, quien: quien.value, velocidad: Number($("velocidad").value), letra: Number($("letra").value) });
 }
 
 /** `probar()` dice una frase con la voz elegida; `olvidar()` borra lo guardado. */

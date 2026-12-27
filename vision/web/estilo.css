@@ -1,25 +1,26 @@
-/* Los colores de Vision, medidos en una foto de la película y en un dibujo del cómic. El verde de su traje es lo que se toca; el rojo
-   de su piel, él y lo que hace falta para hablarle; el crema de los hombros, lo que se lee; el dorado de la gema, lo que está
+/* Los colores del Vision clásico de los cómics, medidos en la portada de su debut (Avengers 57) y en un dibujo con su traje de siempre.
+   El verde del traje es lo que se toca; el rojo de la cara, él y lo que hace falta para hablarle; el amarillo de la capa, lo que está
    encendido o te espera. El rosado es solo de su holograma: el núcleo.
    Letra, esquinas, espacios y tamaños siguen la guía de diseño de Windows 11 (Fluent); los contrastes, la WCAG 2.2. */
 
 :root {
   color-scheme: dark;
-  --fondo: #0a120e;
-  --panel: #13231a;
-  --alto: #1d3728;
-  --linea: #2b4a38; /* separa; el borde de lo que se toca es más claro, para que se distinga */
-  --borde: #55856a;
-  --verde: #2c7649;
-  --verde-claro: #7ed79c; /* lo que ya se hizo */
-  --rojo: #c1272d;
-  --rojo-claro: #ee4b43;
-  --rojo-hondo: #76171a;
-  --oro: #dcb652;
-  --texto: #f6efe4;
-  --tenue: #b4bcae;
-  --aviso: #f7ead2; /* lo que espera tu decisión va en claro, para que no se pase por alto */
-  --sobre-aviso: #23170c;
+  --fondo: #0b1206;
+  --panel: #16250b;
+  --alto: #244010;
+  --traje: #2f5c08; /* los botones */
+  --linea: #365a18; /* separa; el borde de lo que se toca es más claro, para que se distinga */
+  --borde: #6b9c36;
+  --verde: #3f7a10;
+  --verde-claro: #a5d95a; /* lo que ya se hizo */
+  --rojo: #d3252d;
+  --rojo-claro: #f2343b;
+  --rojo-hondo: #a01810;
+  --amarillo: #f7b405;
+  --texto: #fffaf0;
+  --tenue: #bfc9ad;
+  --aviso: #ffe9a6; /* lo que espera tu decisión va en claro, para que no se pase por alto */
+  --sobre-aviso: #1c1602;
   --holograma: #ff3d8b;
   --titulos: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Segoe UI", system-ui, sans-serif;
   --cuerpo: "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif;
@@ -32,7 +33,7 @@
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
 html { container: ventana / inline-size; } /* con @container, los rem siguen el tamaño de letra que elija la persona */
-::selection { background: var(--oro); color: var(--sobre-aviso); }
+::selection { background: var(--amarillo); color: var(--sobre-aviso); }
 
 body {
   display: grid;
@@ -44,7 +45,7 @@ body {
   font: 1rem/1.5 var(--cuerpo);
 }
 
-body[data-estado="soltar"]::after { content: ""; position: fixed; inset: .5rem; border: 2px dashed var(--oro); border-radius: var(--esquina-caja); pointer-events: none; }
+body[data-estado="soltar"]::after { content: ""; position: fixed; inset: .5rem; border: 2px dashed var(--amarillo); border-radius: var(--esquina-caja); pointer-events: none; }
 
 button, select {
   border: 0;
@@ -55,7 +56,7 @@ button, select {
 
 button { cursor: pointer; }
 .lleno { fill: currentColor; }
-:focus-visible { outline: 2px solid var(--oro); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--amarillo); outline-offset: 2px; }
 
 svg {
   width: 1.35em;
@@ -75,19 +76,19 @@ svg {
   padding: .5rem .75rem;
   border: 1px solid var(--borde);
   border-radius: var(--esquina);
-  background: var(--panel);
+  background: var(--traje);
   color: var(--texto);
   font: .9375rem/1.25rem var(--titulos);
   transition: border-color .15s, background .15s, color .15s;
 }
 
-:is(.rotulo, .teclas button, .bandeja button, .ideas button, .botones button, .decision button):hover { border-color: var(--oro); background: var(--alto); }
-:is(.rotulo, .teclas button, .bandeja button, .ideas button, .botones button, .decision button):active { background: var(--linea); }
+:is(.rotulo, .teclas button, .bandeja button, .ideas button, .botones button, .decision button):hover { border-color: var(--amarillo); background: #3b6504; }
+:is(.rotulo, .teclas button, .bandeja button, .ideas button, .botones button, .decision button):active { background: var(--alto); }
 
 /* --- Arriba */
 
-header { display: flex; align-items: center; gap: .25rem; padding: .25rem .5rem .25rem 1rem; border-bottom: 1px solid var(--oro); background: var(--rojo-hondo); }
-h1 { flex: 1; font: 600 1.25rem/1.75rem var(--titulos); white-space: nowrap; }
+header { display: flex; align-items: center; gap: .25rem; padding: .25rem .5rem .25rem 1rem; border-bottom: 2px solid var(--amarillo); background: var(--rojo-hondo); }
+h1 { flex: 1; color: var(--amarillo); font: 600 1.25rem/1.75rem var(--titulos); white-space: nowrap; }
 
 header button {
   display: flex;
@@ -146,13 +147,13 @@ main { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax
 #nucleo canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
 #lamina > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-#lamina path { stroke: var(--oro); stroke-width: 1; stroke-opacity: .55; transition: stroke-opacity .2s; }
+#lamina path { stroke: var(--amarillo); stroke-width: 1; stroke-opacity: .55; transition: stroke-opacity .2s; }
 #lamina path:is(.señalado, .elegido) { stroke-opacity: 1; }
 
 .rotulo { position: absolute; padding: .5rem 1rem; text-align: left; }
 .rotulo b { display: block; font-size: 1rem; font-weight: 600; }
-.rotulo span { display: none; color: var(--tenue); font: .8125rem/1.125rem var(--cuerpo); }
-.rotulo[aria-pressed="true"] { border-color: var(--oro); background: var(--rojo); }
+.rotulo span { display: none; color: #d9e6c3; font: .8125rem/1.125rem var(--cuerpo); }
+.rotulo[aria-pressed="true"] { border-color: var(--amarillo); background: var(--amarillo); color: var(--sobre-aviso); }
 .rotulo[aria-pressed="true"] span { color: inherit; }
 .rotulo[data-grupo="crear"] { top: 0; left: 1rem; }
 .rotulo[data-grupo="cuentas"] { top: 0; right: 1rem; }
@@ -187,7 +188,7 @@ body[data-estado="dormido"] #lamina > :is(.rotulo, svg) { opacity: 0; visibility
 .dice { display: grid; justify-items: center; padding: .75rem 1rem 0; }
 #estado { font: 600 1.75rem/2.25rem var(--titulos); text-wrap: balance; }
 #pista { min-height: 1.25rem; color: var(--tenue); font-size: .875rem; line-height: 1.25rem; text-wrap: balance; }
-#agenda { margin-top: .5rem; color: var(--oro); font-size: .875rem; line-height: 1.25rem; text-wrap: balance; }
+#agenda { margin-top: .5rem; color: var(--amarillo); font-size: .875rem; line-height: 1.25rem; text-wrap: balance; }
 #agenda:empty { display: none; }
 
 /* --- En pequeño: una ventanita que queda encima de las demás */
@@ -251,7 +252,7 @@ body[data-estado="dormido"] #lamina > :is(.rotulo, svg) { opacity: 0; visibility
 .vistas img { max-width: 100%; max-height: 13rem; border-radius: .4rem; }
 .vistas img:not(:only-child) { width: 6rem; height: 6rem; object-fit: cover; } /* varias, en fila */
 .documento { display: flex; align-items: center; gap: .6rem; }
-.documento::before { content: ""; flex: none; width: 1.1rem; height: 1.35rem; border: 1.6px solid var(--oro); border-radius: 0 .4rem 0 0; background: linear-gradient(var(--oro), var(--oro)) center / .5rem 1.6px no-repeat; }
+.documento::before { content: ""; flex: none; width: 1.1rem; height: 1.35rem; border: 1.6px solid var(--amarillo); border-radius: 0 .4rem 0 0; background: linear-gradient(var(--amarillo), var(--amarillo)) center / .5rem 1.6px no-repeat; }
 
 .suyo { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; max-width: 62ch; }
 .suyo :is(h3, h4, h5) { margin-top: .25rem; font: 600 1.25rem/1.75rem var(--titulos); }
@@ -271,12 +272,12 @@ pre { overflow: auto; line-height: 1.55; overflow-wrap: normal; scrollbar-color:
 .codigo > div { display: flex; justify-content: space-between; padding: .3rem .4rem 0 .9rem; color: var(--tenue); font-size: .8rem; }
 .codigo pre { padding: .4rem .9rem .8rem; }
 .codigo button { padding: 0 .55rem; }
-.codigo button:hover { color: var(--oro); }
+.codigo button:hover { color: var(--amarillo); }
 .codigo .hecho { color: var(--verde-claro); }
 .comentario { color: var(--tenue); }
 .cadena { color: var(--verde-claro); }
-.numero { color: #ff9a80; }
-.palabra { color: var(--oro); }
+.numero { color: #ff9b85; }
+.palabra { color: var(--amarillo); }
 
 .tabla { overflow-x: auto; scrollbar-color: var(--linea) transparent; scrollbar-width: thin; }
 table { border-collapse: collapse; font-size: .94em; }
@@ -287,15 +288,15 @@ th { font-family: var(--titulos); font-weight: 600; }
 .acciones button { display: grid; place-items: center; width: 2rem; height: 2rem; margin-left: -.45rem; font-size: .8rem; opacity: 0; transition: opacity .15s, color .15s; }
 .acciones button + button { margin-left: 0; }
 :is(.acciones:hover, .acciones:focus-within, .suyo:hover + .acciones, .acciones:last-child, .acciones:has(+ .ideas)) button { opacity: 1; }
-.acciones button:hover { color: var(--oro); }
+.acciones button:hover { color: var(--amarillo); }
 .acciones .hecho { color: var(--verde-claro) !important; }
 
 /* Cada paso es un impulso que recorrió el nervio. */
 .paso { color: var(--tenue); font-size: .9rem; line-height: 1.45; }
 #charla > .paso + .paso { margin-top: .35rem; }
 #charla > .paso::before { top: .4rem; border-color: transparent; background: var(--verde-claro) content-box; }
-#charla > .paso.actual::before { border-color: var(--oro); background: var(--fondo); animation: latir 1s ease-in-out infinite; }
-@keyframes latir { 50% { background: var(--oro); box-shadow: 0 0 .7rem var(--oro); } }
+#charla > .paso.actual::before { border-color: var(--amarillo); background: var(--fondo); animation: latir 1s ease-in-out infinite; }
+@keyframes latir { 50% { background: var(--amarillo); box-shadow: 0 0 .7rem var(--amarillo); } }
 
 .corte { color: var(--tenue); font-size: .85rem; }
 #charla > .corte::before { border-color: var(--tenue); }
@@ -315,7 +316,7 @@ th { font-family: var(--titulos); font-weight: 600; }
   background: var(--alto);
 }
 
-#bajar:hover { border-color: var(--oro); }
+#bajar:hover { border-color: var(--amarillo); }
 
 .ideas { display: flex; flex-wrap: wrap; gap: .5rem; }
 .ideas button { text-align: left; }
@@ -335,7 +336,7 @@ th { font-family: var(--titulos); font-weight: 600; }
 
 h2 { font: 600 1.25rem/1.75rem var(--titulos); }
 .avance { color: var(--tenue); font-size: .92rem; font-variant-numeric: tabular-nums; }
-progress { width: 100%; height: .4rem; accent-color: var(--oro); }
+progress { width: 100%; height: .4rem; accent-color: var(--amarillo); }
 .detalle { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; font-size: .93rem; }
 .detalle:empty { display: none; }
 .detalle pre { max-height: 38dvh; padding: .75rem; border-radius: var(--esquina); background: var(--fondo); color: var(--texto); }
@@ -343,23 +344,23 @@ progress { width: 100%; height: .4rem; accent-color: var(--oro); }
 .detalle .corrido { font-family: inherit; font-size: 1em; } /* es para leer, no es un programa */
 .detalle .corrido > span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .entra { color: var(--verde-claro); }
-.sale { color: #ff9a80; }
+.sale { color: #ff9b85; }
 .ojo { font-weight: 600; }
 .botones { display: flex; flex-wrap: wrap; gap: .5rem; }
 .botones button { flex: 1 1 auto; } /* llenan la fila, como en los diálogos de Windows */
-.botones .si { border-color: var(--verde); background: var(--verde); font-weight: 600; }
-.botones .si:hover { border-color: var(--oro); background: #276c43; }
+.botones .si { border-color: var(--amarillo); background: var(--amarillo); color: var(--sobre-aviso); font-weight: 600; }
+.botones .si:hover { background: #ffcf4a; }
 
-.permiso:not(.resuelta) { border-color: var(--aviso); background: var(--aviso); color: var(--sobre-aviso); box-shadow: 0 0 3rem #dcb65233; }
-#charla > .permiso::before { top: 1.2rem; border-color: var(--oro); border-radius: 0; background: var(--oro); rotate: 45deg; }
+.permiso:not(.resuelta) { border-color: var(--aviso); background: var(--aviso); color: var(--sobre-aviso); box-shadow: 0 0 3rem #f7b40533; }
+#charla > .permiso::before { top: 1.2rem; border-color: var(--amarillo); border-radius: 0; background: var(--amarillo); rotate: 45deg; }
 #charla > .permiso.resuelta::before { background: var(--fondo); border-color: var(--rojo-claro); border-radius: 50%; }
-.permiso:not(.resuelta) .botones button { border-color: #86704a; background: none; color: var(--sobre-aviso); }
-.permiso:not(.resuelta) .botones button:hover { background: #ecd6ab; }
+.permiso:not(.resuelta) .botones button { border-color: #806a1c; background: none; color: var(--sobre-aviso); }
+.permiso:not(.resuelta) .botones button:hover { background: #f9d873; }
 .permiso:not(.resuelta) .botones .si { border-color: var(--verde); background: var(--verde); color: #fff; }
-.permiso:not(.resuelta) .botones .si:hover { background: #276c43; }
+.permiso:not(.resuelta) .botones .si:hover { background: #356a0b; }
 .permiso:not(.resuelta) :focus-visible { outline-color: var(--sobre-aviso); }
 .permiso.resuelta { background: none; }
-.permiso.resuelta .ojo { color: var(--oro); }
+.permiso.resuelta .ojo { color: var(--amarillo); }
 .permiso.resuelta :is(pre, .hoja) { max-height: 7rem; }
 .decision { display: flex; align-items: center; gap: .9rem; color: var(--tenue); font-size: .9rem; }
 
@@ -397,9 +398,9 @@ dialog {
 }
 
 dialog[open] { display: grid; gap: 1rem; animation: aparecer .2s var(--suave); }
-dialog::backdrop { background: #0a120ec0; backdrop-filter: blur(4px); }
+dialog::backdrop { background: #0b1206c0; backdrop-filter: blur(4px); }
 dialog label { display: grid; grid-template-columns: 1fr 11rem; align-items: center; gap: 1rem; }
-dialog input { width: 100%; accent-color: var(--oro); }
+dialog input { width: 100%; accent-color: var(--amarillo); }
 dialog select { min-height: 2.5rem; padding: 0 .5rem; border: 1px solid var(--borde); border-radius: var(--esquina); background: var(--fondo); }
 dialog p { color: var(--tenue); font-size: .9rem; }
 
@@ -423,7 +424,7 @@ form { grid-template-columns: minmax(0, 1fr); padding-bottom: 1rem; }
 #fotos button { position: relative; padding: 0; animation: aparecer .25s var(--suave); }
 #fotos img { display: block; width: 4.5rem; height: 4.5rem; object-fit: cover; border: 1px solid var(--linea); border-radius: var(--esquina); }
 #fotos button::after { content: "×"; position: absolute; top: -.5rem; right: -.5rem; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--texto); color: var(--fondo); font: 600 1rem/1 var(--cuerpo); }
-#fotos button:hover::after { background: var(--oro); }
+#fotos button:hover::after { background: var(--amarillo); }
 
 textarea {
   flex: 1;
@@ -436,14 +437,14 @@ textarea {
   background: var(--panel);
   color: inherit;
   font: inherit;
-  caret-color: var(--oro);
+  caret-color: var(--amarillo);
   field-sizing: content; /* crece con lo que se escribe */
   resize: none;
   scrollbar-width: thin;
   transition: box-shadow .15s;
 }
 
-textarea:focus-visible { outline: 0; box-shadow: inset 0 -2px var(--oro); }
+textarea:focus-visible { outline: 0; box-shadow: inset 0 -2px var(--amarillo); }
 textarea::placeholder { color: var(--tenue); }
 
 #hablar, #enviar {
@@ -460,20 +461,21 @@ textarea::placeholder { color: var(--tenue); }
   transition: background .15s;
 }
 
-:is(#hablar, #enviar):hover { background: #a51f25; }
-body[data-estado="escuchando"] #hablar { box-shadow: 0 0 0 3px var(--fondo), 0 0 0 5px var(--oro); }
+:is(#hablar, #enviar):hover { background: #b51d24; }
+body[data-estado="escuchando"] #hablar { box-shadow: 0 0 0 3px var(--fondo), 0 0 0 5px var(--amarillo); }
 .parar, #enviar.ocupada .mandar { display: none; }
 #enviar.ocupada .parar { display: inline; }
 
 /* Dos que le dan algo y, aparte, tres que se encienden. La rayita de lo encendido es la de la barra de tareas. */
 .teclas { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .5rem; }
-.teclas button { position: relative; display: grid; justify-items: center; align-content: center; gap: .125rem; min-height: 3rem; padding: .25rem 0 .375rem; border-color: var(--linea); color: var(--tenue); font-size: .75rem; line-height: 1rem; white-space: nowrap; }
-.teclas button:hover { color: var(--texto); }
+.teclas button { position: relative; display: grid; justify-items: center; align-content: center; gap: .125rem; min-height: 3rem; padding: .25rem 0 .375rem; border-color: var(--linea); background: var(--panel); color: var(--tenue); font-size: .75rem; line-height: 1rem; white-space: nowrap; }
+.teclas button:hover { background: var(--alto); color: var(--texto); }
 .teclas svg { width: 1.25rem; height: 1.25rem; }
-.teclas [aria-pressed]::after { content: ""; position: absolute; bottom: 0; left: calc(50% - .5rem); width: 1rem; height: 3px; border-radius: 2px; background: var(--oro); scale: 0 1; transition: scale .2s var(--suave); }
+.teclas [aria-pressed]::after { content: ""; position: absolute; bottom: 0; left: calc(50% - .5rem); width: 1rem; height: 3px; border-radius: 2px; background: var(--amarillo); scale: 0 1; transition: scale .2s var(--suave); }
 .teclas [aria-pressed="true"] { border-color: var(--borde); background: var(--alto); color: var(--texto); }
 .teclas [aria-pressed="true"]::after { scale: 1; }
 #voz[aria-pressed="false"] .ondas { visibility: hidden; }
+#pensar[aria-pressed="true"] svg { fill: var(--amarillo); stroke: #6e4c00; stroke-width: 1; scale: 1.15; filter: drop-shadow(0 0 .3rem var(--amarillo)); } /* la gema, encendida */
 
 @container ventana (width < 24rem) {
   .en-zona .bandeja { grid-template-columns: repeat(2, minmax(0, 1fr)); }

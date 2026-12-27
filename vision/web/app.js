@@ -89,7 +89,7 @@ function refrescar() {
   const pistas = {
     soltar: "PDF, Word, Excel, PowerPoint, texto o una foto. No sale de tu PC",
     escuchando: microfono.solo ? "Al terminar, quédate callado y lo envío" : "Suelta para enviar",
-    pensando: [cargando ? "Todavía estoy cargando el modelo" : entendiendo ? "" : haciendo, tiempo()].filter(Boolean).join(" · "),
+    pensando: [gustos.pensar && !entendiendo ? "Infinity" : "", cargando ? "Todavía estoy cargando el modelo" : entendiendo ? "" : haciendo, tiempo()].filter(Boolean).join(" · "),
     hablando: "Esc para que se calle",
     reposo: cargando ? "Cargando el modelo. Ya puedes pedir algo, pero la primera respuesta tarda"
       : zona ? "Toca una, o dímelo con tus palabras"

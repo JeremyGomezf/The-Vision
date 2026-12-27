@@ -56,7 +56,7 @@ AYUDA = """Pídeme lo que necesites, hablando o escribiendo. Por ejemplo:
 - Pon una canción de Karol G, o busca el clima de Quito
 - Busca en Wikipedia quién fue Manuela Sáenz, y guárdame un resumen
 - Recuerda que mi examen es el 14 de enero, o ¿qué tengo pendiente?
-- Habla más despacio, o cambia tu voz
+- Habla más despacio, cambia tu voz, o activa Infinity para que lo piense mejor
 
 Para que lea un documento o mire una foto, suéltalo en esta ventana. Entiendo texto, Word, Excel, PowerPoint, PDF e
 imágenes, y nada sale de tu PC. También puedes pegar una captura (Win+Shift+S y después Ctrl+V).
@@ -171,6 +171,8 @@ GUSTOS = {
     r"(?:pon )?(?:la )?letra mas pequena|achica (?:la letra|el texto)": ({"letra": -10}, "Achiqué la letra."),
     r"callate|deja de hablar|ya no hables|(?:apaga|quita|desactiva) (?:la|tu) voz": ({"voz": False}, "Ya no leo en voz alta."),
     r"(?:activa|prende|enciende) (?:la|tu) voz|vuelve a hablar|habla otra vez": ({"voz": True}, "Aquí estoy otra vez."),
+    r"(?:(?:activa|prende|enciende|usa|pon)(?: el)?(?: modo)?|modo) infinit[yio]": ({"pensar": True}, "Infinity encendido: lo pienso bien antes de contestar."),
+    r"(?:apaga|quita|desactiva)(?: el)?(?: modo)? infinit[yio]": ({"pensar": False}, "Infinity apagado: contesto al momento."),
     r"apagate|cierrate|(?:apaga|cierra) (?:the )?vision":
         ({}, "Para apagarme, cierra esta ventana: ahí suelto la memoria de tu tarjeta gráfica."),
 }
@@ -770,7 +772,7 @@ class Puerta(BaseHTTPRequestHandler):
 
     def _mensaje(self, cuerpo):
         datos = json.loads(cuerpo)
-        # Sin pensar contesta al momento. Con «pensar» decide cada modelo: pedírselo a uno que no sabe da error.
+        # Sin pensar contesta al momento. Con Infinity decide cada modelo: pedírselo a uno que no sabe da error.
         pensar = None if datos.get("pensar") else False
         imagenes, franjas = (tuple(datos.get(campo) or ()) for campo in ("imagenes", "franjas"))
         for imagen in imagenes + franjas:
