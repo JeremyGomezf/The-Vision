@@ -1,0 +1,835 @@
+"""La ventana de The Vision: una página que vive solo en tu PC, con voz.
+
+    python -m vision.app
+
+El servidor escucha únicamente en 127.0.0.1 y en cada arranque crea una clave nueva: ni otra PC de la red ni otra
+página abierta en tu navegador pueden darle órdenes.
+"""
+import base64
+import contextlib
+import ctypes
+import json
+import os
+import queue
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import traceback
+import webbrowser
+from datetime import date
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import unquote
+
+from . import (
+    agenda, agente, computadora, config, ejecucion, estudio, herramientas, motor, oido, ollama, programador, rag, router, tablas,
+)
+from .calculadora import cuenta_directa
+from .formulas import en_simbolos
+from .medidas import medida_directa
+from .memoria import Memoria
+from .texto import normalizar, palabras
+from .voz import ErrorVoz, Frases, Voz
+
+PUERTO = int(os.environ.get("VISION_PUERTO", "8420"))  # fijo: el permiso del micrófono se recuerda por dirección
+WEB = Path(__file__).parent / "web"
+PERFIL = config.RAIZ / ".ventana"  # navegador aparte: sin tus extensiones, cuentas ni historial
+# Escritos aquí y no con `mimetypes`: en Windows, otro programa puede haber cambiado el de .js y la página no abriría.
+TIPOS = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
+MAX_CUERPO = 20_000_000  # bytes: más de un minuto de voz
+MAX_DOCUMENTO = 100_000_000
+LATIDO = 5  # segundos sin novedades antes de comprobar que la ventana sigue abierta
+PAUSA = 20  # segundos sin que le hablen: buen momento para liberar memoria
+
+AYUDA = """Pídeme lo que necesites, hablando o escribiendo. Por ejemplo:
+
+- Resúmeme redes.pdf, o hazme una guía de estudio
+- ¿Qué dicen mis apuntes sobre el examen?
+- ¿Quién vendió más? (sobre un Excel)
+- Hazme un juego de adivinar un número
+- Escribe un correo para pedir una prórroga, y guárdalo
+- Haz una presentación sobre el agua, o crea un Excel con mis gastos: luz 20, agua 10
+- Abre la calculadora, baja el brillo o pon el volumen al 30
+- Pon una canción de Karol G, o busca en internet el clima de Quito
+- Recuerda que mi examen es el 14 de enero, o ¿qué tengo pendiente?
+- Habla más despacio, o cambia tu voz
+
+Para que lea un documento o mire una foto, suéltalo en esta ventana. Entiendo texto, Word, Excel, PowerPoint, PDF e
+imágenes, y nada sale de tu PC. También puedes pegar una captura (Win+Shift+S y después Ctrl+V).
+
+No tengo internet: si necesitas algo de hoy, te abro la búsqueda en tu navegador.
+
+También entiendo estas órdenes escritas:
+
+- `/programar juego.py que tenga cinco intentos`: cambia ese programa, o lo crea si no existe
+- `/nueva`: empezamos otra conversación; `/seguir`: volvemos a la anterior
+- `/olvidar`: borra el historial y las notas"""
+
+AYUDA_HABLADA = (
+    "Converso contigo, leo tus documentos y tus fotos, hago presentaciones, hojas de Excel y programas, y manejo tu PC. "
+    "Te dejé ejemplos en la pantalla."
+)
+# «¿Qué puedes hacer?», «¿en qué me ayudas?». Contada por el modelo, se dejaba la mitad. Sobre el texto normalizado.
+QUE_PUEDE = re.compile(
+    r"\W*(?:(?:hola|oye|vision|y|a ver|dime|cuentame)\W+)*(?:(?:en |para )?que (?:mas |otras |cosas )*"
+    r"(?:(?:me |nos )?(?:puedes|sabes)(?: hacer| ayudar(?:me|nos)?)|me ayudas|sirves|(?:te )?puedo pedir(?:te)?)"
+    r"|como (?:te uso|me (?:puedes ayudar|ayudas))|ayuda)\W*"
+)
+# «¿Qué dijiste?», «repítelo, por favor». Si todavía no había dicho nada, el modelo se lo inventaba.
+REPITE = re.compile(
+    r"(?:(?:perdon|por favor|puedes|podrias|me lo|me|lo|no te (?:oi|escuche|entendi)|que) )*"
+    r"(?:repit\w*|repet\w*|(?:dilo|dimelo|di eso) (?:otra vez|de nuevo)|que (?:me )?dijiste)"
+    r"(?: (?:eso|todo|lo (?:que (?:me )?dijiste|ultimo|anterior|de antes)|la respuesta|otra vez|de nuevo|por favor))*"
+)
+# Lo que toca su privacidad no lo contesta el modelo. «¿Quién más puede ver lo que te cuento?»: dijo que quienes la crearon.
+_LO_DICHO = (
+    r"(?:(?:todo )?lo que (?:te |nos )?(?:cuento|digo|escribo|pregunto|hablamos|conversamos|decimos)"
+    r"|(?:esta|la|mi|nuestra) (?:conversacion|charla)|(?:mis|las|nuestras) (?:conversaciones|charlas)"
+    r"|(?:mis|estos) (?:mensajes|notas|datos|archivos|documentos)|esto)(?: aqui)?"
+)
+QUIEN_LO_VE = re.compile(
+    r"(?:(?:y|oye) )*(?:quien(?:es)? mas lo (?:ven?|puede ver)|(?:quien(?:es)?|alguien|jeremy|adrian|donovan|mis \w+)(?: mas)?"
+    r" (?:(?:puede|podria)n? )?(?:ven?|ver|leen?|leer|saben?|saber|escuchan?|escuchar"
+    rf"|entera(?:n|r)?se de)(?: de)? {_LO_DICHO})"
+)
+NADIE_MAS = (
+    "Nadie más. Lo que me cuentas se queda en esta PC: no sale a internet y tampoco lo ven quienes me crearon. Solo podría "
+    "verlo alguien que use tu PC. Si quieres que lo borre, dime «olvida todo»."
+)
+# «¿Guardas lo que te digo?»: contestó que no, y la conversación sí queda en `vision.db`.
+SI_LO_GUARDA = re.compile(
+    rf"(?:(?:y|oye) )*(?:donde )?(?:guardas|almacenas|registras|se guardan?|quedan? guardad[oa]s?) (?:{_LO_DICHO}|(?:el|un|mi) historial)"
+    r"|(?:y )?que (?:cosas )?guardas(?: de mi)?"
+)
+SOLO_AQUI = (
+    "Sí, pero solo en esta PC: lo que conversamos, tus notas y los documentos que me dejas. El sonido y las fotos no los "
+    "guardo. «Olvida todo» borra la conversación y las notas. Los documentos los borras tú, de la carpeta documentos."
+)
+# «No tengo acceso a precios en tiempo real, te sugiero que revises una tienda»: se ofrece abrir esa búsqueda.
+SIN_INTERNET = re.compile(
+    r"\btiempo real\b|\b(?:buscador|motor de busqueda|fuentes? de noticias)\b"
+    r"|\bno tengo (?:acceso a )?(?:l[ao]s? )?(?:informacion|precios|noticias|datos)\b"
+    r"|\b(?:sugiero|sugeriria|recomiendo|recomendaria) (?:que )?(?:l[ao]s? )?(?:busc|revis|consult|visit)\w*"
+    r"|\b(?:quizas?|puede|pudo|podrian?|tal vez|posible)\b[^.]{0,30}\bcambi\w+|\b(?:comienzos|principios|inicios) de 20"
+)
+NO_LO_SE = re.compile(r"\bno (?:(?:l[oa]|te) )*(?:se|tengo|puedo|conozco)\b")  # de 2025 en adelante, casi todo es noticia para él
+BUSCALO = re.compile(r"\W*(?:(?:si|ok|bueno|dale)\W+)*busca(?:me)?l[oa]s?(?:\W+(?:tu|en internet|en google|en la web|por favor))*\W*")
+SE_LO_BUSCO = "¿Te lo busco en internet?"
+QUE_SI = re.compile(r"(?:(?:si|ok|okay|bueno|dale|claro|por favor|gracias|esta bien|hazlo|de una) ?)+")
+# «¿Y en qué página está?», «ahora explícamelo»: sigue hablando del último documento. Sobre el texto normalizado.
+SIGUE = re.compile(
+    r"\W*(?:y\b.*|(?:\w+ )?\w{4,}l[oa]s?\b.*|.*\b(?:es[oea]|est[oe]|ahi|dice|trata|tema|pagina|documento|pdf|guia)\b.*)",
+    re.DOTALL,
+)
+# «Crea una nota con esas tareas», después de una foto: las buscaba en un Excel donde también decía «tareas».
+DE_LO_HABLADO = re.compile(
+    r"\bes[aeo]s?\b|\b(?:guarda|pon|pasa|anota|agrega|escribe|copia|convierte|mete|resume|traduce)(?:me|nos)?l[oa]s?\b"
+)
+DEL_DOCUMENTO = re.compile(
+    r"\b(?:el|la|los|las|del|al|mis?|tus?|es[aeo]s?|est[aeo]s?|que|cual) "
+    r"(?:documento|archivo|apunte|pdf|word|excel|libro|guia|pagina|capitulo|tabla|hoja)s?\b"
+)
+# «Mira mi pantalla y dime qué error hay»: no la ve si no se la muestran, y el modelo fingiría que sí.
+PIDE_PANTALLA = re.compile(
+    r"\W*(?:(?:oye|puedes|podrias)\W+)*(?:(?:mira|mirar|ve|ver|revisa|revisar|observa|lee|leer)|que (?:ves|hay|dice|sale) en)"
+    r" (?:lo que (?:hay|tengo|sale|dice) en )?(?:mi|la|esta) pantalla\b(?! de)"
+)
+MUESTRAMELA = (
+    "Muéstramela: toca el botón de la pantalla, junto a donde escribes, y elige qué ventana quieres que mire. "
+    "También puedes pegar una captura."
+)
+RECORDAR = re.compile(r"(?:recuerda|acu[eé]rdate de|no olvides) que\s+(.+)", re.IGNORECASE | re.DOTALL)
+# «Recuérdame mañana llamar al dentista» o «recuérdame comprar pan», pero no «recuérdame qué dijiste».
+RECUERDAME = re.compile(
+    r"recu[eé]rdame\s+(?!qué\b|c[oó]mo\b|cu[aá]|d[oó]nde\b|qui[eé]n|lo que\b)(?:que\s+)?(.+)", re.IGNORECASE | re.DOTALL
+)
+POR_HACER = re.compile(r"\W*(?:tengo que |hay que )?\w+[aei]r(?:l[aeo]s?|les?|me|se)?\b")
+# «Olvídalo» no pide borrar nada. Estas y las que siguen se comparan con las palabras, sin signos ni tildes.
+OLVIDA_TODO = re.compile(
+    r"(?:olvida(?:te)?|borra|elimina)(?: de)? (?:todo(?: lo que (?:sabes|recuerdas|te (?:dije|conte|he dicho)))?(?: de mi)?"
+    r"|(?:todas )?(?:mis|las|tus) notas|(?:todo )?(?:el|mi|nuestro) historial(?: y (?:las|mis|tus) notas)?)"
+)
+OLVIDA_ESO = re.compile(r"(?:olvida(?:te)?(?: de)?|borra|elimina) (?:(?:la|esa|mi) nota|lo|que)(?: del?| sobre| que)? (.+)")
+# Lo mismo que mover los Ajustes: qué cambia en la ventana y qué contesta.
+GUSTOS = {
+    r"(?:habla(?:me)?|lee)(?: un poco)? mas rapido|hablas muy (?:lento|lenta|despacio)": ({"velocidad": 2}, "¿Así está mejor?"),
+    r"(?:habla(?:me)?|lee)(?: un poco)? mas (?:lento|despacio)|hablas muy rapido": ({"velocidad": -2}, "¿Así está mejor?"),
+    r"cambia(?:te)?(?: de| la| tu)* voz|(?:usa|pon|quiero) otra voz": ({"otra": True}, "¿Te gusta más esta voz?"),
+    r"(?:pon )?(?:la )?letra mas grande|agranda (?:la letra|el texto)": ({"letra": 10}, "Agrandé la letra."),
+    r"(?:pon )?(?:la )?letra mas pequena|achica (?:la letra|el texto)": ({"letra": -10}, "Achiqué la letra."),
+    r"callate|deja de hablar|ya no hables|(?:apaga|quita|desactiva) (?:la|tu) voz": ({"voz": False}, "Ya no leo en voz alta."),
+    r"(?:activa|prende|enciende) (?:la|tu) voz|vuelve a hablar|habla otra vez": ({"voz": True}, "Aquí estoy otra vez."),
+    r"apagate|cierrate|(?:apaga|cierra) (?:the )?vision":
+        ({}, "Para apagarme, cierra esta ventana: ahí suelto la memoria de tu tarjeta gráfica."),
+}
+CABECERAS = {
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+                               "img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Permissions-Policy": "microphone=(self), camera=(), geolocation=()",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-store",
+}
+
+
+class Turno:
+    """Un pedido en curso. Lo que va pasando se deja en `eventos` y la página lo recibe al momento."""
+
+    def __init__(self, texto, con_voz=False, pensar=None, guardados=None, imagenes=(), franjas=()):
+        self.texto = texto
+        self.imagenes, self.franjas = imagenes, franjas  # en base64. Las franjas son una sola imagen, ampliada
+        self.guardados = {} if guardados is None else guardados  # permiso: archivo que dejó, para poder abrirlo
+        self.con_voz = con_voz
+        self.pensar = pensar
+        self.eventos = queue.SimpleQueue()
+        self._detenido = threading.Event()
+        self._decisiones = queue.SimpleQueue()
+        self._permiso = None  # el que está en pantalla esperando respuesta
+        self._frases = Frases()
+
+    # Lo que llama la página, desde otro hilo
+
+    def leer(self):
+        """Los eventos hasta que termina el turno, con una señal de vida si pasa un rato sin novedades."""
+        evento = {}
+        while evento.get("tipo") != "fin":
+            try:
+                evento = self.eventos.get(timeout=LATIDO)
+            except queue.Empty:
+                evento = {"tipo": "sigo"}
+            yield evento
+
+    def detener(self):
+        self._detenido.set()
+        self._decisiones.put((self._permiso, False))
+
+    def decidir(self, permiso, permitido):
+        self._decisiones.put((permiso, permitido is True))
+
+    # Lo que llama el agente mientras trabaja
+
+    def revisar(self):
+        """La ventana no tiene Ctrl+C: esto hace lo mismo cuando la persona pide detener."""
+        if self._detenido.is_set():
+            raise KeyboardInterrupt
+
+    def avisar(self, tipo, **datos):
+        self.revisar()
+        self.eventos.put({"tipo": tipo, **datos})
+
+    def mostrar(self, pedazo):
+        """Con None se borra lo último que dijo: contaba algo que no había hecho."""
+        self.revisar()
+        if pedazo is None:
+            self._frases = Frases()
+            self.avisar("borra")
+        elif pedazo:
+            self.avisar("texto", texto=pedazo)
+            for frase in self._frases.agregar(pedazo):
+                self.hablar(frase)
+
+    def hablar(self, frase):
+        """Van siempre: con la voz apagada, la página las guarda por si después quieren escucharlas."""
+        self.avisar("frase", texto=frase)
+
+    def paso(self, texto):
+        self.avisar("paso", texto=texto.strip())
+
+    def aprobar(self, accion, detalle):
+        pregunta = f"¿Puedo {herramientas.en_palabras(accion, detalle)}?"
+        self._permiso = secrets.token_hex(8)
+        ruta = herramientas.ruta_de(accion, detalle)
+        self.avisar(
+            "permiso", id=self._permiso, pregunta=pregunta, detalle={c: str(v) for c, v in detalle.items()},
+            abrible=ruta and computadora.boton_para(ruta),
+        )
+        self.hablar(pregunta)
+        computadora.despierta(False)  # quizá la persona se fue: puede tardar horas en contestar
+        while True:
+            permiso, permitido = self._decisiones.get()
+            self.revisar()
+            if permiso == self._permiso:  # una respuesta atrasada no vale para otro permiso
+                computadora.despierta(True)
+                self._permiso = None
+                if permitido and ruta:
+                    self.guardados[permiso] = ruta
+                return permitido
+
+    def atender(self, charla):
+        try:
+            self._atender(charla)
+            for frase in self._frases.terminar():
+                self.hablar(frase)
+        except KeyboardInterrupt:
+            pass  # la página ya sabe que lo detuvo
+        except ollama.ErrorModelo as error:
+            self.eventos.put({"tipo": "error", "texto": str(error)})
+        except Exception as error:  # noqa: BLE001 - la página no puede quedarse esperando para siempre
+            traceback.print_exc()
+            self.eventos.put({"tipo": "error", "texto": f"Algo falló por dentro: {error}"})
+        finally:
+            self.eventos.put({"tipo": "fin"})
+
+    def _atender(self, charla):
+        self.revisar()  # quizá lo detuvo antes de que llegara su turno
+        orden, _, resto = self.texto.partition(" ")
+        resto = resto.strip()
+        if orden == "/recordar" and resto:
+            self.mostrar(f"Anotado: {self._anotar(charla, resto)}.")
+        elif orden == "/nueva":
+            charla.empezar()
+        elif orden == "/seguir":
+            charla.historial = charla.memoria.recientes()
+            self.avisar("anterior", mensajes=charla.historial)
+        elif orden == "/olvidar":
+            charla.memoria.olvidar()
+            charla.empezar()
+            self.mostrar("Borré historial y notas.")
+        elif orden == "/ayuda":
+            self.avisar("texto", texto=AYUDA)  # se lee mejor de lo que se escucha
+        elif orden == "/indexar":
+            self.mostrar(f"Listo: {charla.indice.indexar(avisar=self.paso)} fragmentos.")
+        elif orden == "/documento" and resto:
+            self._leer_documentos(charla, resto.split("|"))
+        elif orden == "/programar":
+            archivo, _, pedido = resto.partition(" ")
+            if archivo.endswith(".py") and pedido:
+                self._programar(archivo, pedido)
+            else:
+                self.mostrar("Uso: /programar archivo.py lo que quieres que haga")
+        elif orden.startswith("/") and orden not in ("/agente", "/estudiar"):
+            self.mostrar("No conozco esa orden. Escribe /ayuda para ver las que hay.")
+        else:
+            self._conversar(charla, resto if orden == "/agente" else self.texto)
+
+    def _conversar(self, charla, pregunta):
+        hecho, dicho, notas = [], palabras(pregunta), charla.memoria.notas()
+        por_buscar, charla.por_buscar = charla.por_buscar, ""
+        if OLVIDA_TODO.fullmatch(dicho):
+            return self._olvidar_todo(charla, notas)
+        if self.imagenes:  # pregunta por lo que le muestra: no es una orden ni está en sus documentos
+            charla.documento = None
+            respuesta = self._preguntar(charla, pregunta, hecho)
+        elif respuesta := (
+            self._abrir(charla, pregunta) or computadora.orden_directa(pregunta) or cuenta_directa(pregunta)
+            or medida_directa(pregunta) or herramientas.lista_directa(pregunta)
+            or agenda.fecha_directa(pregunta, date.today()) or agenda.notas_directas(pregunta, notas, date.today())
+        ):
+            self.mostrar(respuesta)
+        elif gusto := next((gusto for patron, gusto in GUSTOS.items() if re.fullmatch(patron, dicho)), None):
+            self.avisar("gusto", **gusto[0])
+            respuesta = gusto[1]
+            self.mostrar(respuesta)
+        elif respuesta := NADIE_MAS if QUIEN_LO_VE.fullmatch(dicho) else SOLO_AQUI if SI_LO_GUARDA.fullmatch(dicho) else "":
+            self.mostrar(respuesta)
+        elif REPITE.fullmatch(dicho):
+            dichas = (m["content"] for m in reversed(charla.historial) if m["role"] == "assistant" and m["content"])
+            respuesta = next(dichas, "Todavía no te he dicho nada.")
+            self.mostrar(respuesta)
+        elif QUE_PUEDE.fullmatch(normalizar(pregunta)):
+            respuesta = AYUDA
+            self.avisar("texto", texto=AYUDA)
+            self.hablar(AYUDA_HABLADA)
+        elif por_buscar and (
+            BUSCALO.fullmatch(normalizar(pregunta))
+            or charla.historial[-1]["content"].endswith(SE_LO_BUSCO) and QUE_SI.fullmatch(dicho)
+        ):
+            respuesta = computadora.buscar_en_internet(por_buscar)
+            self.mostrar(respuesta)
+        elif nota := RECORDAR.fullmatch(pregunta):
+            respuesta = f"Listo, lo voy a recordar: {self._anotar(charla, nota[1])}."
+            self.mostrar(respuesta)
+        elif (nota := RECUERDAME.fullmatch(pregunta)) and (
+            agenda.fechas(nota[1], date.today()) or POR_HACER.match(normalizar(nota[1]))
+        ):
+            anotada = self._anotar(charla, nota[1])
+            cuando = "te lo digo ese día, cuando me abras" if agenda.guardadas([anotada]) else "pregúntame qué tienes pendiente"
+            respuesta = f"Anotado: {anotada}. No sueno como una alarma: {cuando}."
+            self.mostrar(respuesta)
+        elif (eso := OLVIDA_ESO.fullmatch(dicho)) and (cuales := agenda.sobre(eso[1], notas)):
+            respuesta = self._olvidar(charla, cuales)
+        elif PIDE_PANTALLA.match(normalizar(pregunta)) and not charla.viendo():
+            respuesta = MUESTRAMELA
+            self.mostrar(respuesta)
+        elif archivo := programador.archivo_para(pregunta):
+            respuesta = self._programar(archivo, pregunta)
+        elif documento := estudio.para_resumir(pregunta, charla.indice, charla.documento):
+            charla.documento = documento
+            respuesta = estudio.resumir(documento, self.con_voz, self.paso, self.mostrar)
+        elif tema := estudio.tema_de(pregunta):
+            respuesta = self._estudiar(charla, tema)
+        else:
+            respuesta = self._preguntar(charla, pregunta, hecho)
+            dicho = normalizar(respuesta)
+            de_memoria = not (hecho or charla.documento or self.imagenes or charla.viendo())
+            if "no lo sé con seguridad" in respuesta.lower():
+                self.mostrar(f" {SE_LO_BUSCO}")
+                respuesta += f" {SE_LO_BUSCO}"
+            if (
+                respuesta.endswith(SE_LO_BUSCO)
+                or SIN_INTERNET.search(dicho) or agente.RECIENTE.search(pregunta) and NO_LO_SE.search(dicho)
+                or de_memoria and agente.CADUCA.search(normalizar(pregunta))
+            ):
+                antes = next((m["content"] for m in reversed(charla.historial) if m["role"] == "user"), "")
+                charla.por_buscar = f"{antes} {pregunta}" if SIGUE.fullmatch(normalizar(pregunta)) else pregunta
+                self.avisar("ideas", opciones={"Buscarlo en internet": "Búscalo en internet"})
+        charla.guardar(pregunta, hecho, respuesta, self.imagenes, self.franjas)
+
+    def _abrir(self, charla, pregunta):
+        """Un archivo suyo: «ábrelo», «abre la presentación». Sin permiso, porque lo pidió la persona y solo es para leer."""
+        if sys.platform != "win32":
+            return None
+        ultimo = next(reversed(self.guardados.values()), None)
+        dicho = " ".join(mensaje["content"] for mensaje in charla.historial[-4:])
+        if charla.documento and not (ultimo and ultimo.name in dicho):
+            ultimo = config.DOCUMENTOS / charla.documento
+        if not (ruta := herramientas.para_abrir(pregunta, ultimo)):
+            return None
+        try:
+            computadora.mostrar(ruta)
+        except (OSError, ValueError) as error:
+            return f"No pude abrirlo: {error}."
+        if computadora.boton_para(ruta) == "Abrir":
+            return f"Abriendo {ruta.name}."
+        return f"Te enseño dónde está {ruta.name}. Es un programa: si quieres, lo ejecuto."
+
+    def _anotar(self, charla, nota):
+        """Se le muestra como quedó, por si entendí mal la fecha."""
+        nota = agenda.con_fecha(nota.strip(" ."), date.today())
+        charla.memoria.anotar(nota)
+        return nota
+
+    def _olvidar(self, charla, notas):
+        respuesta = "No borré nada."
+        if self.aprobar("olvidar", {"notas": "\n".join(["", *notas])}):
+            with charla.memoria.db as db:
+                db.executemany("DELETE FROM notas WHERE texto = ?", [(nota,) for nota in notas])
+            respuesta = "Listo, ya no lo recuerdo."
+        self.mostrar(respuesta)
+        return respuesta
+
+    def _olvidar_todo(self, charla, notas):
+        if not self.aprobar("olvidar_todo", {"notas": "\n".join(["", *notas])} if notas else {}):
+            return self.mostrar("No borré nada.")
+        charla.memoria.olvidar()
+        charla.empezar()  # y esto que acaba de pedir tampoco se guarda
+        return self.mostrar("Borré el historial y tus notas. Lo que ves aquí se va al cerrar la ventana.")
+
+    def _programar(self, archivo, pedido):
+        self.mostrar("Lo planifico, lo programo y lo pruebo. Antes de guardar algo te pido permiso.\n\n")
+        respuesta = programador.crear(archivo, pedido, self.aprobar, self.paso).strip()
+        respuesta = respuesta[:1].upper() + respuesta[1:]
+        self.mostrar(respuesta)
+        if respuesta.startswith("Guardado"):
+            self.avisar("ideas", opciones={
+                "Ejecutarlo otra vez": f"Ejecuta {archivo}", "¿Cómo funciona?": f"Explícame cómo funciona {archivo}",
+            })
+        return respuesta
+
+    def _leer_documentos(self, charla, nombres):
+        """Los que la persona acaba de soltar en la ventana. Se leen ya, para que la primera pregunta no espere."""
+        charla.indice.indexar(avisar=self.paso)
+        todos = " y ".join(filter(None, (", ".join(nombres[:-1]), nombres[-1])))
+        respuesta = f"Ya leí {todos}. Pregúntame lo que quieras."
+        self.mostrar(respuesta)
+        charla.documento = nombres[0] if len(nombres) == 1 else None
+        if charla.documento and tablas.es_tabla(todos):
+            self.avisar("ideas", opciones={idea: idea for idea in tablas.ideas(config.DOCUMENTOS / todos)})
+        elif charla.documento:
+            self.avisar("ideas", opciones={
+                "Resúmelo": f"Resúmeme {todos}",
+                "Hazme una guía de estudio": f"Hazme una guía de estudio de {todos}",
+                "Hazme cinco preguntas": f"Hazme cinco preguntas de práctica sobre {todos}, sin las respuestas",
+            })
+        charla.guardar(f"Te dejé un documento para que lo leas: {todos}", [], respuesta)
+
+    def _estudiar(self, charla, tema):
+        self.mostrar("Lo estudio con calma y te escribo una guía.\n\n")
+        # La guía se ve mientras se escribe, pero no se lee en voz alta: es larga.
+        respuesta = estudio.estudiar(
+            tema, charla.indice, self.aprobar, self.paso, lambda pedazo: self.avisar("texto", texto=pedazo)
+        )
+        self.mostrar(respuesta)
+        return respuesta
+
+    def _preguntar(self, charla, pregunta, hecho):
+        # El que programa quizá no sabe ver: mientras haya una imagen en la conversación, contesta el que conversa.
+        modelo = config.MODELOS["general" if self.imagenes or charla.viendo() else router.elegir(pregunta)]
+        self.avisar("modelo", nombre=modelo)
+
+        def responder(con_herramientas):
+            return agente.responder(
+                modelo, pregunta, charla.historial, sistema, self.aprobar, con_herramientas, self.mostrar, self.paso,
+                hecho,
+            )
+
+        try:
+            documentos = [] if self.imagenes else charla.buscar(pregunta, self.paso)
+            sistema = agente.contexto(
+                charla.memoria.notas(), documentos, self.con_voz, self.pensar, self.imagenes, self.franjas
+            )
+            if modelo not in charla.sin_herramientas:
+                try:
+                    return responder(True)
+                except agente.SinHerramientas:
+                    charla.sin_herramientas.add(modelo)
+            return responder(False)
+        except KeyboardInterrupt:  # se guarda igual, para que entienda si le dices «sigue»
+            return agente.DETENIDO
+
+
+class Charla:
+    """El modelo recuerda lo mismo que se ve en la ventana: al abrirla empieza de cero, aunque lo anterior siga guardado."""
+
+    def __init__(self):
+        self.memoria, self.indice = Memoria(), rag.Indice()
+        self.sin_herramientas = set()  # modelos que solo saben conversar
+        self.empezar()
+
+    def empezar(self):
+        self.historial = []
+        self.documento = None  # el último del que se habló
+        self.duda = ""  # y lo que se preguntó sobre él
+        self.por_buscar = ""  # lo último que no supo por no tener internet
+
+    def viendo(self):
+        """Si en lo que recuerda de esta conversación hay alguna imagen."""
+        return any(mensaje.get("images") for mensaje in self.historial)
+
+    def _de_lo_hablado(self, pregunta):
+        """Si habla de lo que acaban de conversar, y no de un documento."""
+        normal = normalizar(pregunta)
+        ultimo = next((m for m in reversed(self.historial) if m["role"] == "user"), None)
+        if not ultimo or DEL_DOCUMENTO.search(normal) or self.indice.nombrado(pregunta):
+            return False
+        if ultimo.get("images") and "?" not in pregunta:
+            return True
+        return bool((ultimo.get("images") or not self.documento) and DE_LO_HABLADO.search(normal))
+
+    def buscar(self, pregunta, avisar):
+        """Antes lee lo que cambió en la carpeta `documentos`: basta con dejar ahí los archivos."""
+        try:
+            self.indice.indexar(avisar=avisar)
+            if self._de_lo_hablado(pregunta):
+                self.documento, self.duda = None, ""
+                return []
+            tema = rag.de_que_trata(pregunta)
+            sigue = self.documento and SIGUE.fullmatch(normalizar(tema))
+            antes = self.duda if sigue else ""  # «¿y en qué página lo dice?» no se entiende sin la pregunta anterior
+            completa = f"{antes} {pregunta}".strip()
+            encontrados = self.indice.buscar(completa, self.documento)
+            if sigue and not encontrados:
+                encontrados = self.indice.buscar(f"{self.documento}: {completa}")
+            if encontrados and encontrados[0][0] != rag.LISTA:
+                self.documento = rag.documento_de(encontrados[0][0])
+                self.duda = antes or pregunta
+            # Con trozos sueltos no sabe «¿quién vendió más?».
+            if tablas.es_tabla(self.documento or "") and (encontrados or "?" in pregunta):
+                avisar(f"busco en la tabla de {self.documento}")
+                # «Crea un Excel con los cinco mejores» le salía al revés: sumaba cinco meses, y sin poner cuánto.
+                dato = pregunta if tema == pregunta else f"Dame {tema}, con sus números"
+                if resultado := tablas.consultar(dato, config.DOCUMENTOS / self.documento, antes):
+                    # Con los trozos al lado, a veces contesta lo de ellos: solo van si la consulta no encontró nada.
+                    return [(self.documento, resultado)] + encontrados * resultado.startswith(tablas.NINGUNA)
+            return encontrados
+        except ollama.ErrorModelo as error:
+            avisar(f"no pude leer tus documentos: {error}")
+            return []
+
+    def guardar(self, pregunta, hecho, respuesta, imagenes=(), franjas=()):
+        respuesta = en_simbolos(respuesta)  # como se vio
+        # Las imágenes se recuerdan mientras dure la conversación, pero no se guardan en el disco.
+        self.memoria.guardar("user", f"[con una imagen] {pregunta}" if imagenes else pregunta)
+        self.memoria.guardar("assistant", respuesta)
+        pedido = {"role": "user", "content": pregunta}
+        if imagenes:
+            pedido["images"] = [*imagenes, *franjas]
+        self.historial += [pedido, *hecho, {"role": "assistant", "content": respuesta}]
+        turnos = [i for i, m in enumerate(self.historial) if m["role"] == "user"]
+        if len(turnos) > config.TURNOS_EN_MEMORIA:
+            # La mitad de golpe, no uno cada vez: mientras el principio no cambie, Ollama no tiene que releer todo.
+            del self.historial[: turnos[len(turnos) // 2]]
+
+
+class Cabina:
+    """Atiende los pedidos de uno en uno y siempre en el mismo hilo: SQLite no deja compartir la conexión."""
+
+    def __init__(self):
+        self.voz = Voz()
+        self.actual = None
+        self.guardados = {}
+        self._ollama = None  # solo si hubo que abrirlo
+        self._turnos = 0  # desde la última vez que liberó memoria
+        self._pedidos = queue.SimpleQueue()
+        self._hilo = threading.Thread(target=self._trabajar, daemon=True)
+        self._hilo.start()
+
+    def pedir(self, turno):
+        self._pedidos.put(turno)
+
+    def _siguiente(self):
+        """El próximo pedido. Si tarda en llegar, es buen momento para liberar memoria."""
+        self._turnos = 0 if motor.aliviar(self._turnos, en_pausa=False) else self._turnos
+        try:
+            return self._pedidos.get(timeout=PAUSA)
+        except queue.Empty:
+            self._turnos = 0 if motor.aliviar(self._turnos, en_pausa=True) else self._turnos
+            return self._pedidos.get()
+
+    def _trabajar(self):
+        charla = Charla()
+        while turno := self._siguiente():
+            self._turnos += 1
+            self.actual = turno
+            computadora.despierta(True)  # si se suspende a mitad de una guía larga, todo queda en pausa
+            turno.atender(charla)
+            computadora.despierta(False)
+        charla.memoria.cerrar()
+        charla.indice.cerrar()
+
+    def revisar(self):
+        """Detiene también el programa que esté corriendo, no solo la respuesta."""
+        if self.actual:
+            self.actual.revisar()
+
+    def estado(self):
+        """Qué está listo y qué falta. De paso abre Ollama si estaba cerrado."""
+        hay = motor.instalados()
+        if hay is None and not self._ollama:
+            self._ollama = motor.encender()
+            hay = motor.instalados()
+
+        def falta(modelo):
+            return modelo.removesuffix(":latest") not in (hay or ())
+
+        for rol in ("codigo", "revisor", "estudio"):  # sin ese modelo, programa el mismo que conversa: así no hay que bajar otro
+            if hay is not None and falta(config.MODELOS.get(rol, "")):
+                config.MODELOS[rol] = config.MODELOS["general"]
+        faltan = [modelo for modelo in dict.fromkeys(config.MODELOS.values()) if falta(modelo)]
+        voces = []
+        with contextlib.suppress(ErrorVoz):
+            voces = self.voz.preparar()
+        memoria = Memoria()
+        anterior, cercanas = bool(memoria.recientes(1)), agenda.cercanas(memoria.notas(), date.today())
+        memoria.cerrar()
+        return {
+            "ollama": hay is not None, "faltan": faltan, "voces": voces, "anterior": anterior,
+            "modelo": config.MODELOS["general"], "agenda": cercanas,
+        }
+
+    def cerrar(self):
+        if self.actual:
+            self.actual.detener()
+        self._pedidos.put(None)
+        self._hilo.join(timeout=3)
+        self.voz.cerrar()
+        motor.soltar(self._ollama)
+
+
+class Puerta(BaseHTTPRequestHandler):
+    """Solo atiende a la ventana que abrimos: comprueba la dirección y la clave antes de hacer nada."""
+
+    cabina = clave = None  # los pone `crear_servidor`
+
+    def log_message(self, *_):
+        pass
+
+    def _responder(self, codigo, datos=b"", tipo="application/json"):
+        if not isinstance(datos, bytes):
+            datos = json.dumps(datos, ensure_ascii=False).encode()
+        self.send_response(codigo)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(len(datos)))
+        for nombre, valor in CABECERAS.items():
+            self.send_header(nombre, valor)
+        self.end_headers()
+        self.wfile.write(datos)
+
+    def _permitido(self, con_clave=True):
+        # Sin mirar Host, una página de internet podría hacer que su nombre apunte a esta PC y pasar por la nuestra.
+        puerto = self.server.server_port
+        if self.headers.get("Host") not in (f"127.0.0.1:{puerto}", f"localhost:{puerto}"):
+            return False
+        return not con_clave or secrets.compare_digest(self.headers.get("X-Vision", "").encode(), self.clave.encode())
+
+    def do_GET(self):
+        if self.path == "/estado" and self._permitido():
+            return self._responder(200, self.cabina.estado())
+        archivo = WEB / ("index.html" if self.path == "/" else self.path[1:])
+        if self._permitido(con_clave=False) and archivo.parent == WEB and archivo.is_file():
+            return self._responder(200, archivo.read_bytes(), TIPOS[archivo.suffix])
+        return self._responder(404)
+
+    def do_POST(self):
+        ruta = {
+            "/mensaje": self._mensaje, "/oir": self._oir, "/voz": self._voz,
+            "/permiso": self._permiso, "/detener": self._detener, "/descargar": self._descargar, "/cargar": self._cargar,
+            "/documento": self._documento, "/abrir": self._abrir,
+        }.get(self.path)
+        largo = self.headers.get("Content-Length", "")
+        cabe = largo.isdecimal() and int(largo) <= (MAX_DOCUMENTO if self.path == "/documento" else MAX_CUERPO)
+        cuerpo = self.rfile.read(int(largo)) if cabe else b""  # si no se lee, Windows corta antes de que llegue el 403
+        if not (ruta and cabe and self._permitido()):
+            self.close_connection = True
+            return self._responder(403)
+        try:
+            return ruta(cuerpo)
+        except (ollama.ErrorModelo, ErrorVoz) as error:
+            return self._responder(503, {"error": str(error)})
+        except (ValueError, KeyError, TypeError, AttributeError):  # la página mandó algo que no se entiende
+            return self._responder(400, {"error": "pedido no válido"})
+
+    def _oir(self, cuerpo):
+        texto = oido.transcribir(cuerpo)
+        self._responder(200, {"texto": texto, "llamado": oido.llamado(texto)})
+
+    def _voz(self, cuerpo):
+        datos = json.loads(cuerpo)
+        audio = self.cabina.voz.sintetizar(datos["texto"][:2000], datos.get("voz", ""), datos.get("velocidad", 0))
+        self._responder(200, audio, "audio/wav")
+
+    def _permiso(self, cuerpo):
+        datos = json.loads(cuerpo)
+        if turno := self.cabina.actual:
+            turno.decidir(datos["id"], datos["permitir"])
+        self._responder(200, {})
+
+    def _detener(self, _):
+        if turno := self.cabina.actual:
+            turno.detener()
+        self._responder(200, {})
+
+    def _documento(self, cuerpo):
+        """Guarda uno que la persona soltó en la ventana. Leerlo es otro pedido: /documento redes.pdf."""
+        try:
+            nombre, _ = rag.agregar(unquote(self.headers.get("X-Nombre", "")), cuerpo)
+        except (OSError, ValueError) as error:
+            return self._responder(422, {"error": str(error)})
+        return self._responder(200, {"nombre": nombre})
+
+    def _abrir(self, cuerpo):
+        """Solo lo que acaba de guardar con permiso: la página manda el número del permiso, no una ruta."""
+        try:
+            computadora.mostrar(self.cabina.guardados[json.loads(cuerpo)["id"]])
+        except (OSError, ValueError) as error:
+            return self._responder(422, {"error": f"No pude abrirlo: {error}"})
+        return self._responder(200, {})
+
+    def _transmitir(self, eventos):
+        """Manda un JSON por línea apenas hay algo que contar. Termina al cerrar la conexión."""
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        for nombre, valor in CABECERAS.items():
+            self.send_header(nombre, valor)
+        self.end_headers()
+        for evento in eventos:
+            self.wfile.write(json.dumps(evento, ensure_ascii=False).encode() + b"\n")
+            self.wfile.flush()
+
+    def _mensaje(self, cuerpo):
+        datos = json.loads(cuerpo)
+        # Sin pensar contesta al momento. Con «pensar» decide cada modelo: pedírselo a uno que no sabe da error.
+        pensar = None if datos.get("pensar") else False
+        imagenes, franjas = (tuple(datos.get(campo) or ()) for campo in ("imagenes", "franjas"))
+        for imagen in imagenes + franjas:
+            base64.b64decode(imagen, validate=True)
+        turno = Turno(datos["texto"].strip(), datos.get("voz") is True, pensar, self.cabina.guardados, imagenes, franjas)
+        self.cabina.pedir(turno)
+        try:
+            self._transmitir(turno.leer())
+        except OSError:  # cerraron la ventana: nadie puede dar permisos ni leer la respuesta
+            turno.detener()
+
+    def _cargar(self, _):
+        """Contesta cuando el modelo ya está en la tarjeta gráfica: desde un disco lento tarda más de un minuto."""
+        motor.cargar(config.MODELOS["general"])
+        self._responder(200, {})
+
+    def _descargar(self, cuerpo):
+        modelo = json.loads(cuerpo)["modelo"]
+        if modelo not in config.MODELOS.values():
+            raise ValueError(modelo)
+        computadora.despierta(True)  # son varios gigas
+        with contextlib.suppress(OSError):  # cerraron la ventana, y con ella la descarga
+            self._transmitir(motor.descargar(modelo))
+        computadora.despierta(False)
+
+
+def crear_servidor(puerto=PUERTO):
+    """Devuelve (servidor, dirección con la clave). La clave va tras el #, que el navegador nunca envía."""
+    clave, cabina = secrets.token_urlsafe(24), Cabina()
+    puerta = type("Puerta", (Puerta,), {"clave": clave, "cabina": cabina})
+    servidor = ThreadingHTTPServer(("127.0.0.1", puerto), puerta)
+    servidor.daemon_threads = True
+    servidor.cabina = cabina
+    return servidor, f"http://127.0.0.1:{servidor.server_port}/#{clave}"
+
+
+def _navegador():
+    """Edge ya viene con Windows; cualquier navegador hecho con Chromium sirve igual."""
+    for nombre in ("msedge", "microsoft-edge", "google-chrome", "chromium", "chromium-browser", "chrome"):
+        if ruta := shutil.which(nombre):
+            return ruta
+    carpetas = [os.environ.get(v) for v in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA")] + ["/Applications"]
+    for programa in (
+        "Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe",
+        "Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "Google Chrome.app/Contents/MacOS/Google Chrome",
+    ):
+        for carpeta in filter(None, carpetas):
+            if (ruta := Path(carpeta, programa)).is_file():
+                return str(ruta)
+    return None
+
+
+def _abrir_ventana(direccion):
+    """Abre la ventana y espera a que la cierren. Devuelve False si no hay un navegador que sirva."""
+    if not (navegador := _navegador()):
+        return False
+    tamano = [] if PERFIL.exists() else ["--window-size=480,800"]  # después recuerda el que le hayas dado
+    subprocess.run([
+        navegador, f"--app={direccion}", f"--user-data-dir={PERFIL}", *tamano,
+        "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-extensions",
+        "--disable-background-networking", "--disable-component-update",
+        "--autoplay-policy=no-user-gesture-required",  # para que pueda hablar sin que hagas clic antes
+        # Que manos libres siga atento con la ventana minimizada o tapada por un juego.
+        "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
+        "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",  # esta ventana no puede salir a internet
+    ], check=False)
+    return True
+
+
+def _salir(mensaje):
+    if sys.stderr is None:  # la abrieron con doble clic: no hay una consola donde leerlo
+        ctypes.windll.user32.MessageBoxW(None, mensaje, "The Vision", 0)
+    sys.exit(mensaje)
+
+
+def main():
+    config.DOCUMENTOS.mkdir(exist_ok=True)
+    config.TRABAJO.mkdir(exist_ok=True)
+    try:
+        servidor, direccion = crear_servidor()
+    except OSError:
+        _salir(f"El puerto {PUERTO} está ocupado: ¿ya tienes abierta The Vision? Si no, cambia VISION_PUERTO.")
+    ejecucion.consola_aparte = os.name == "nt"
+    ejecucion.revisar = servidor.cabina.revisar
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    print("The Vision está abierta. Se cierra al cerrar su ventana o con Ctrl+C aquí.")
+    try:
+        if "--sin-ventana" in sys.argv or not _abrir_ventana(direccion):
+            print(f"Ábrela en tu navegador: {direccion}")
+            if "--sin-ventana" not in sys.argv:
+                webbrowser.open(direccion)
+            threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
+    servidor.cabina.cerrar()
+    servidor.shutdown()
+
+
+if __name__ == "__main__":
+    main()

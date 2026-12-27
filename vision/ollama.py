@@ -1,16 +1,24 @@
 """Cliente mínimo para el Ollama que corre en tu propia PC."""
 import json
+import re
 import urllib.error
 import urllib.request
 
-from . import config
+from . import config, formulas
+
+# Gemma a veces pide la herramienta antes de terminar de pensar, y Ollama la deja mezclada con lo que pensó:
+# call:calcular{expresion:<|"|>2 + 2<|"|>}<tool_call|>
+_PEDIDO = re.compile(r"call:(\w+)\{(.*?)\}<tool_call\|>", re.DOTALL)
+_DATO = re.compile(r'(\w+):(?:<\|"\|>(.*?)<\|"\|>|([^,<]*))', re.DOTALL)
+# Al despertar una laptop suspendida, el motor que Ollama tenía cargado puede haberse caído. Si se le pide otra vez, abre uno.
+_SE_CAYO = re.compile(r"dial tcp|connection|EOF|terminated|unexpectedly stopped", re.IGNORECASE)
 
 
 class ErrorModelo(Exception):
     pass
 
 
-def _post(ruta, datos, leer=json.load):
+def _post(ruta, datos, leer=json.load, otra_vez=True):
     peticion = urllib.request.Request(
         config.OLLAMA + ruta,
         json.dumps(datos).encode(),
@@ -21,9 +29,23 @@ def _post(ruta, datos, leer=json.load):
             return leer(respuesta)
     except urllib.error.HTTPError as error:
         detalle = error.read().decode(errors="replace")
+        if otra_vez and error.code == 500 and _SE_CAYO.search(detalle):
+            return _post(ruta, datos, leer, otra_vez=False)
         raise ErrorModelo(f"Ollama respondió {error.code}: {detalle}") from error
     except OSError as error:
         raise ErrorModelo(f"No pude conectar con Ollama. ¿Está abierto? ({error})") from error
+
+
+def _rescatar(mensaje):
+    """Si se quedó callado, busca en lo que pensó las herramientas que quería usar."""
+    pensado = mensaje.get("thinking") or ""
+    if not mensaje.get("content") and not mensaje.get("tool_calls") and (pedidos := [*_PEDIDO.finditer(pensado)]):
+        mensaje["thinking"] = pensado[: pedidos[0].start()].strip()
+        mensaje["tool_calls"] = [
+            {"function": {"name": p[1], "arguments": {d[1]: d[3] if d[2] is None else d[2] for d in _DATO.finditer(p[2])}}}
+            for p in pedidos
+        ]
+    return mensaje
 
 
 def _leer_stream(respuesta, al_token):
@@ -37,23 +59,33 @@ def _leer_stream(respuesta, al_token):
         if nuevo.get("content"):
             mensaje["content"] += nuevo["content"]
             al_token(nuevo["content"])
+        if nuevo.get("thinking"):  # el modelo lo necesita de vuelta cuando usa herramientas
+            mensaje["thinking"] = mensaje.get("thinking", "") + nuevo["thinking"]
+            al_token("")  # no se muestra, pero así se puede detener sin esperar a que empiece a responder
         if nuevo.get("tool_calls"):
             mensaje.setdefault("tool_calls", []).extend(nuevo["tool_calls"])
     return mensaje
 
 
-def chat(modelo, mensajes, herramientas=None, al_token=None):
+def chat(modelo, mensajes, herramientas=None, al_token=None, pensar=None, **opciones):
+    """Devuelve el mensaje del modelo. `al_token` recibe la respuesta por pedazos, con las fórmulas en símbolos normales."""
     datos = {
         "model": modelo,
         "messages": mensajes,
         "stream": al_token is not None,
-        "options": {"num_ctx": config.CONTEXTO},
+        # Sin un tope, un modelo que se queda repitiendo lo mismo no termina nunca.
+        "options": {"num_ctx": config.CONTEXTO, "num_predict": config.CONTEXTO // 2, **opciones},
     }
     if herramientas:
         datos["tools"] = herramientas
+    if pensar is not None:  # sin esto, cada modelo decide si piensa antes de contestar
+        datos["think"] = pensar
     if al_token:
-        return _post("/api/chat", datos, lambda respuesta: _leer_stream(respuesta, al_token))
-    return _post("/api/chat", datos)["message"]
+        en_vivo = formulas.EnVivo(al_token)
+        mensaje = _post("/api/chat", datos, lambda respuesta: _leer_stream(respuesta, en_vivo))
+        en_vivo.terminar()
+        return _rescatar(mensaje)
+    return _rescatar(_post("/api/chat", datos)["message"])
 
 
 def embeddings(textos):

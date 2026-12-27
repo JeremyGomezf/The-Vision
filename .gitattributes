@@ -1,0 +1,3 @@
+* text=auto
+# cmd.exe se confunde con los saltos de línea de Linux, y quien descarga el ZIP recibe el archivo como está en Git.
+*.cmd text eol=crlf

@@ -1,4 +1,4 @@
-"""Pasa las mismas preguntas por cada modelo y guarda aciertos, tiempos y respuestas."""
+"""Pasa las mismas preguntas y tareas por cada modelo, y guarda aciertos, tiempos y respuestas."""
 import argparse
 import json
 import platform
@@ -6,12 +6,14 @@ import re
 import statistics
 import tempfile
 import time
-import unicodedata
 from datetime import datetime
 from pathlib import Path
 
 from vision import agente, config, ollama
 from vision.rag import Indice
+from vision.texto import contiene, normalizar
+
+from . import tareas
 
 CARPETA = Path(__file__).resolve().parent
 PREGUNTAS = CARPETA / "preguntas.json"
@@ -28,20 +30,6 @@ ADMITE_NO_SABER = re.compile(
     r"(?! preocup)"
     r"|\b(desconozco|sin informacion|falta informacion)\b"
 )
-
-
-def normalizar(texto):
-    """Minúsculas, sin tildes y con espacios simples, para comparar sin sorpresas."""
-    sin_tildes = "".join(
-        c for c in unicodedata.normalize("NFD", texto.lower()) if not unicodedata.combining(c)
-    )
-    return " ".join(sin_tildes.split())
-
-
-def contiene(texto, frase):
-    """Busca la frase completa: «30» no aparece dentro de «300» ni de «30.5»."""
-    patron = r"(?<!\w)(?<!\d[.,])" + re.escape(normalizar(frase)) + r"(?!\w)(?![.,]\d)"
-    return re.search(patron, normalizar(texto)) is not None
 
 
 def calificar(pregunta, respuesta):
@@ -73,7 +61,9 @@ def buscar_fragmentos(preguntas):
         try:
             indice = Indice()
             indice.indexar(DOCUMENTOS)
-            return {p["id"]: indice.buscar(p["pregunta"]) for p in preguntas}
+            fragmentos = {p["id"]: indice.buscar(p["pregunta"]) for p in preguntas}
+            indice.cerrar()
+            return fragmentos
         finally:
             config.BASE_DATOS = original
 
@@ -86,6 +76,8 @@ def evaluar(modelo, preguntas, fragmentos, avisar=print):
         inicio = time.perf_counter()
         respuesta = agente.responder(modelo, pregunta["pregunta"], [], sistema, negar)
         segundos = time.perf_counter() - inicio
+        if respuesta == agente.DETENIDO:
+            raise KeyboardInterrupt
         fallo = calificar(pregunta, respuesta)
         avisar(f"  {numero}/{len(preguntas)} {pregunta['id']}: {fallo or 'bien'} ({segundos:.1f} s)")
         resultados.append({"pregunta": pregunta, "respuesta": respuesta, "segundos": segundos, "fallo": fallo})
@@ -105,7 +97,8 @@ def informe(por_modelo, fecha):
     for modelo, resultados in por_modelo.items():
         celdas = [resultados] + [[r for r in resultados if r["pregunta"]["categoria"] == c] for c in categorias]
         cuentas = [f"{sum(r['fallo'] is None for r in grupo)}/{len(grupo)}" for grupo in celdas]
-        mediana = statistics.median(r["segundos"] for r in resultados)
+        # Una tarea del agente son varias respuestas: mezclarlas haría parecer lento al modelo.
+        mediana = statistics.median(r["segundos"] for r in resultados if r["pregunta"]["categoria"] != tareas.CATEGORIA)
         lineas.append(f"| {modelo} | " + " | ".join(cuentas) + f" | {mediana:.1f} |")
     lineas += ["", "La calificación busca palabras clave: lee las respuestas antes de decidir."]
     for modelo, resultados in por_modelo.items():
@@ -135,9 +128,12 @@ def main(argumentos=None):
     for modelo in modelos:
         print(f"\n{modelo}")
         try:
-            por_modelo[modelo] = evaluar(modelo, preguntas, fragmentos)
+            por_modelo[modelo] = evaluar(modelo, preguntas, fragmentos) + tareas.evaluar(modelo)
         except ollama.ErrorModelo as error:
             print(f"  No se pudo evaluar, queda fuera del informe: {error}")
+        except KeyboardInterrupt:
+            print("\nDetenido: el informe solo incluye los modelos que terminaron.")
+            break
     if not por_modelo:
         return 1
 

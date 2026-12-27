@@ -1,6 +1,8 @@
 import io
+import json
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,7 +13,7 @@ from vision.memoria import Memoria
 class Pruebas(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.parche = patch.object(config, "TRABAJO", Path(self.tmp.name))
+        self.parche = patch.multiple(config, TRABAJO=Path(self.tmp.name), BASE_DATOS=":memory:")
         self.parche.start()
 
     def tearDown(self):
@@ -48,11 +50,11 @@ class Pruebas(unittest.TestCase):
 
     def test_equipo_programador(self):
         respuestas = [{"content": t} for t in (
-            "plan", "```python\nprint(1)\n```", "falta imprimir 2", "```python\nprint(2)\n```", "APROBADO")]
+            "plan", "[]", "```python\nprint(1)\n```", "falta imprimir 2", "```python\nprint(2)\n```", "APROBADO")]
         with patch("vision.ollama.chat", side_effect=respuestas):
             final = programador.crear("p.py", "imprime 2", lambda *_: True, lambda *_: None)
-        self.assertTrue(final.startswith("guardado"))
-        self.assertTrue(final.strip().endswith("2"))
+        self.assertIn("Terminó sin errores", final)
+        self.assertEqual((config.TRABAJO / "p.py").read_text(), "print(2)\n")
 
     def test_respuesta_por_pedazos(self):
         falso = io.BytesIO(
@@ -63,6 +65,36 @@ class Pruebas(unittest.TestCase):
         self.assertEqual(pedazos, ["Ho", "la"])
         self.assertEqual(mensaje["content"], "Hola")
 
+    def test_rescata_lo_que_pidio_mientras_pensaba(self):
+        pensado = (
+            'Tengo que verlo. call:leer{archivo:<|"|>a.txt<|"|>,desde:3}<tool_call|>'
+            'call:escribir{archivo:<|"|>b.json<|"|>,contenido:<|"|>{"x": {"y": 1}}\n<|"|>}<tool_call|><|tool_response>'
+        )
+        falso = io.BytesIO(json.dumps({"message": {"thinking": pensado}}).encode() + b'\n{"done": true}\n')
+        with patch("urllib.request.urlopen", return_value=falso):
+            mensaje = ollama.chat("m", [], al_token=lambda _: None)
+        self.assertEqual([c["function"] for c in mensaje["tool_calls"]], [
+            {"name": "leer", "arguments": {"archivo": "a.txt", "desde": "3"}},
+            {"name": "escribir", "arguments": {"archivo": "b.json", "contenido": '{"x": {"y": 1}}\n'}},
+        ])
+        self.assertEqual(mensaje["thinking"], "Tengo que verlo.")
+
+    def test_si_el_motor_se_cayo_lo_pide_otra_vez(self):
+        def falla(detalle):
+            return urllib.error.HTTPError("", 500, "", {}, io.BytesIO(detalle))
+
+        bien = io.BytesIO(b'{"message": {"content": "Hola"}}\n')
+        caido = b'{"error": "Post \\"http://127.0.0.1:58336/tokenize\\": dial tcp 127.0.0.1:58336: connectex: refused"}'
+        with patch("urllib.request.urlopen", side_effect=[falla(caido), bien]):
+            self.assertEqual(ollama.chat("m", [], al_token=lambda _: None)["content"], "Hola")
+        for respuestas in ([falla(caido), falla(caido)], [falla(b"model requires more system memory")]):
+            with (
+                patch("urllib.request.urlopen", side_effect=respuestas) as pedido,
+                self.assertRaisesRegex(ollama.ErrorModelo, "respondió 500"),
+            ):
+                ollama.chat("m", [])
+            self.assertEqual(pedido.call_count, len(respuestas))
+
     def test_busqueda_en_documentos(self):
         def falso(textos):
             return [[1.0, 0.0] if "gato" in t else [0.0, 1.0] for t in textos]
@@ -71,6 +103,7 @@ class Pruebas(unittest.TestCase):
         (config.TRABAJO / "p.txt").write_text("el perro ladra")
         with patch("vision.ollama.embeddings", side_effect=falso):
             indice = rag.Indice()
+            self.addCleanup(indice.cerrar)
             indice.indexar(config.TRABAJO)
             self.assertEqual(indice.buscar("gato")[0][0], "g.txt")
 
