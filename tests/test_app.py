@@ -173,7 +173,7 @@ class Apagar(Ventana):
     def test_siempre_hace_falta_un_clic(self):
         for permitir in True, False:
             with (
-                self.subTest(permitir=permitir), patch.object(computadora.sys, "platform", "win32"),
+                self.subTest(permitir=permitir), patch.object(computadora.sys, "platform", "win32"), patch.object(computadora, "despierta"),
                 patch.object(computadora, "energia", return_value="Apago la PC.") as energia,
             ):
                 eventos = self.mandar("Apaga la PC", voz=True, al_permiso=self.responder(permitir))
@@ -319,7 +319,10 @@ class Conversar(Ventana):
         [[(boton, pedido)]] = [opciones.items() for opciones in de("ideas", eventos, "opciones")]
         self.assertEqual((boton, pedido), ("Verlo en Google", "Busca en Google Cuándo nació Eloy Alfaro"))
         for dicho in pedido, "Búscalo en Google", "sí, ábrelo en google":
-            with self.subTest(dicho), patch.object(computadora.webbrowser, "open") as abrir:
+            with (
+                self.subTest(dicho), patch.object(computadora.sys, "platform", "win32"), patch.object(computadora, "despierta"),
+                patch.object(computadora.webbrowser, "open") as abrir,
+            ):
                 self.mandar(dicho)
                 abrir.assert_called_once()
                 self.assertIn("/search?q=", abrir.call_args.args[0])
