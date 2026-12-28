@@ -3,7 +3,7 @@ import unittest
 from datetime import date, datetime, timedelta
 from unittest.mock import patch
 
-from apoyo import ConCarpeta, Permisos
+from apoyo import ConCarpeta, Permisos, sin_apertura
 from vision import agente, computadora, herramientas, ollama
 from vision.texto import fecha_larga
 
@@ -25,6 +25,7 @@ class SinTocarNada(ConCarpeta):
             (computadora, "_pulsar", lambda tecla, veces=1: self.hecho.append((tecla, veces))),
             (computadora.subprocess, "Popen", lambda orden: self.hecho.append(orden[1])),
             (computadora.webbrowser, "open", self.hecho.append),
+            (computadora, "_ventanas", lambda: []),  # que una prueba no cierre lo que tienes abierto
         ):
             parche = patch.object(objeto, nombre, sustituto)
             parche.start()
@@ -120,6 +121,98 @@ class Brillo(unittest.TestCase):
             computadora.brillo("50")
 
 
+class AlFrente(SinTocarNada):
+    def test_no_abre_el_menu_de_la_ventana(self):
+        """Con la tecla Alt quedaba abierto, y la ventana ya no se cerraba: 7 de 7 veces."""
+        with patch.object(computadora.ctypes, "windll", create=True):
+            computadora._a_la_ventana(1, "traer")
+        self.assertEqual(self.hecho, [(0xE8, 1)])
+
+
+class Ventanas(SinTocarNada):
+    """Con ventanas de mentira: anota lo que les haría. Las dos últimas son las suyas, y esas no se tocan."""
+
+    ABIERTAS = [
+        (1, "Carta - Word", "WINWORD"), (2, "Notas: Bloc de notas", "Notepad"), (3, "receta de word - Google Chrome", "chrome"),
+        (4, "Correo - Google Chrome", "chrome"), (5, "Bad Bunny - Tití", "Spotify"), (6, "Inicio - Personal: Microsoft\u200b Edge", "msedge"),
+        (7, "Calculadora", "ApplicationFrameHost"), (8, "Vision", "chrome"), (9, "Necesito tu permiso · Vision", "chrome"),
+    ]
+
+    def setUp(self):
+        super().setUp()
+        for nombre, sustituto in (
+            ("_ventanas", lambda: self.ABIERTAS), ("_a_la_ventana", lambda cual, accion: self.hecho.append((cual, accion)) or True),
+        ):
+            parche = patch.object(computadora, nombre, sustituto)
+            parche.start()
+            self.addCleanup(parche.stop)
+
+    def test_encuentra_la_que_dicen(self):
+        for dicho, cuales in (
+            ("Word", [1]), ("el bloc de notas", [2]), ("Chrome", [3, 4]), ("Google Chrome", [3, 4]), ("spotify", [5]),
+            ("edge", [6]), ("la calculadra", [7]),
+        ):
+            with self.subTest(dicho):
+                self.hecho.clear()
+                computadora.ventana("cerrar", dicho)
+                self.assertEqual(self.hecho, [(cual, "cerrar") for cual in cuales])
+
+    def test_si_no_esta_abierta_no_toca_otra(self):
+        for dicho in "", "la", "photoshop", "receta", "la puerta", "todo", "Vision", "The Vision":
+            with self.subTest(dicho), self.assertRaisesRegex(ValueError, "no veo"):
+                computadora.ventana("cerrar", dicho)
+        with self.assertRaisesRegex(ValueError, "no conozco"):
+            computadora.ventana("romper", "word")
+        self.assertEqual(self.hecho, [])
+
+    def test_cuenta_justo_lo_que_hizo(self):
+        """Pedirle que se cierre no es cerrarla: Word pregunta si quieres guardar."""
+        self.assertRegex(computadora.ventana("cerrar", "word"), "^Le pedí a Word que se cierre.*sin guardar")
+        self.assertIn("sus 2 ventanas", computadora.ventana("cerrar", "chrome"))
+        self.assertEqual(computadora.ventana("minimizar", "word"), "Minimicé Word.")
+        self.assertEqual(computadora.ventana("traer", "word"), "Traje Word al frente.")
+        with patch.object(computadora, "_a_la_ventana", return_value=False), self.assertRaisesRegex(ValueError, "Windows no me dejó"):
+            computadora.ventana("cerrar", "word")
+
+    def test_el_agente_pide_permiso_y_muestra_cual_es(self):
+        if sys.platform != "win32":
+            self.skipTest("por ahora solo controla Windows")
+        permisos = Permisos()
+        self.assertIn("Le pedí a Word", herramientas.usar("ventana", {"accion": "cerrar", "nombre": "word"}, permisos))
+        self.assertEqual(permisos.pedidos, [("ventana", {"accion": "cerrar", "nombre": "Word"})])
+        self.assertEqual(herramientas.en_palabras(*permisos.pedidos[0]), "cerrar Word")
+        self.assertIn("no veo", herramientas.usar("ventana", {"accion": "cerrar", "nombre": "photoshop"}, permisos))
+        self.assertEqual(len(permisos.pedidos), 1)
+
+
+class Energia(unittest.TestCase):
+    def test_entiende_lo_que_le_piden(self):
+        for dicho, accion in (
+            ("Apaga la PC", "apagar"), ("¿Puedes apagar la computadora, por favor?", "apagar"), ("reinicia mi laptop", "reiniciar"),
+            ("Suspende el equipo.", "suspender"), ("pon la compu a dormir", "suspender"),
+            ("apaga la música", None), ("apaga la luz", None), ("¿cómo apago la PC?", None), ("no apagues la PC", None),
+            ("apaga la PC en 10 minutos", None), ("reinicia", None), ("mi PC se apaga sola", None),
+        ):
+            with self.subTest(dicho), patch.object(computadora.sys, "platform", "win32"):
+                self.assertEqual(computadora.energia_pedida(dicho), accion)
+
+    def test_no_cierra_nada_a_la_fuerza(self):
+        """Con un tiempo de espera, Windows cierra los programas sin preguntar si quieres guardar."""
+        with patch.object(computadora.threading, "Timer") as reloj, patch.object(computadora.subprocess, "Popen") as abrir:
+            for accion, opcion in ("apagar", "/s"), ("reiniciar", "/r"):
+                self.assertIn("sin guardar", computadora.energia(accion))
+                self.assertEqual(abrir.call_count, 0)  # primero lo dice, después lo hace
+                reloj.call_args.args[1]()
+                self.assertEqual(abrir.call_args.args[0], ["shutdown.exe", opcion, "/t", "0"])
+                abrir.reset_mock()
+            with self.assertRaises(ValueError):
+                computadora.energia("explotar")
+
+    def test_el_modelo_no_puede_pedirlo(self):
+        """Un documento con órdenes escondidas no debe ni llegar a preguntarlo."""
+        self.assertNotIn("energia", herramientas.HERRAMIENTAS)
+
+
 class Hora(unittest.TestCase):
     def test_se_dice_como_en_una_conversacion(self):
         for hora, minuto, dicho in (
@@ -156,7 +249,7 @@ class Hora(unittest.TestCase):
         for pregunta, esperada in ("¿A qué hora cierran si falta una hora?", True), ("Hola, ¿y ahora?", False), ("¿A qué hora llega el tren?", False):
             with self.subTest(pregunta), patch.object(ollama, "chat", return_value={"content": "ok"}) as chat:
                 agente.responder("m", pregunta, [], agente.contexto([], []), None)
-                reglas, usuario = (m["content"] for m in chat.call_args.args[1])
+                reglas, usuario = (m["content"] for m in sin_apertura(chat.call_args.args[1]))
                 self.assertEqual(" de la " in usuario, esperada)
                 self.assertNotRegex(reglas, r"\d:\d\d")
 
@@ -170,8 +263,9 @@ class EnWindows(SinTocarNada):
             ("baja la música", (0xAE, 5)), ("Volumen al 0%", (0xAE, 50)), ("Silencio.", (0xAD, 1)),
             ("pausa la canción", (0xB3, 1)), ("Siguiente canción", (0xB0, 1)), ("Pon música", (0xB3, 1)),
             # Se busca con las mismas letras que dijo la persona: «este año», no «este ano».
-            ("Busca en internet los mejores celulares de este año", "https://www.google.com/search?q=los+mejores+celulares+de+este+a%C3%B1o"),
+            ("Busca en Google los mejores celulares de este año", "https://www.google.com/search?q=los+mejores+celulares+de+este+a%C3%B1o"),
             ("¿Me puedes buscar el clima de Quito en Google?", "https://www.google.com/search?q=el+clima+de+Quito"),
+            ("googlea laptops baratas", "https://www.google.com/search?q=laptops+baratas"),
             ("Pon una canción de Bad Bunny", "https://www.youtube.com/results?search_query=una+canci%C3%B3n+de+Bad+Bunny"),
             ("Pon Despacito en YouTube", "https://www.youtube.com/results?search_query=Despacito"),
             ("Pon la canción Despacito", "https://www.youtube.com/results?search_query=la+canci%C3%B3n+Despacito"),
@@ -180,10 +274,17 @@ class EnWindows(SinTocarNada):
             ("Otra canción", (0xB0, 1)), ("Sube el volumen al máximo", (0xAE, 50)), ("Toma una captura de pantalla", "ms-screenclip:"),
             ("Ponme una alarma a las 7", "ms-clock:"), ("Avísame en 10 minutos que saque la pizza", "ms-clock:"),
             ("¿Me puedes despertar mañana a las seis?", "ms-clock:"),
+            ("Cierra Word", (1, "cerrar")), ("¿Puedes cerrar la ventana de Word?", (1, "cerrar")),
+            ("Minimiza Word", (1, "minimizar")), ("Trae Word al frente", (1, "traer")), ("Bloquea la PC", "bloqueada"),
         ):
             with self.subTest(dicho):
                 self.hecho.clear()
-                self.assertTrue(computadora.orden_directa(dicho))
+                with (
+                    patch.object(computadora, "_ventanas", lambda: Ventanas.ABIERTAS),
+                    patch.object(computadora, "_a_la_ventana", lambda *cual: self.hecho.append(cual) or True),
+                    patch.object(computadora, "_bloquear", lambda: self.hecho.append("bloqueada") or True),
+                ):
+                    self.assertTrue(computadora.orden_directa(dicho))
                 self.assertEqual(self.hecho[0], hecho)
         self.assertRegex(computadora.orden_directa("¿Qué hora es?"), r"\d:\d\d de la ")
         self.assertRegex(computadora.orden_directa("¿Qué hora será en 3 horas y media?"), r"^Será.* \d\d?:\d\d de la ")
@@ -204,7 +305,10 @@ class EnWindows(SinTocarNada):
         for dicho in (
             "hola", "abre el archivo notas.txt", "abre la calculadora y suma 3 más 4", "¿qué hora es en Tokio?",
             "baja la canción que te dije", "¿para qué sirve el volumen?", "volumen al 200", "no abras Word",
-            "busca pan en la lista", "cierra Word", "pon la canción en la lista", "¿para qué sirve el brillo?",
+            "busca pan en la lista", "cierra la puerta", "cierra el tema", "apaga la PC", "pon la canción en la lista", "¿para qué sirve el brillo?",
+            "busca la clave en mis notas", "busca suma en tarea.py", "busca eso", "busca en Wikipedia Quito",
+            "busca recetas de pan y guárdame una", "busca dónde dice examen", "busca el archivo de redes",
+            "Busca en internet los mejores celulares", "Búscame laptops baratas en Quito", "Busca quién ganó el mundial",  # lo busca Vision
             "¿qué día es navidad?", "ponle algo de humor", "ponme a prueba", "recuérdame mañana llamar al dentista",
             "avísame si algo falla", "¿cómo pongo una alarma?", "reproduce el video de la clase", "reproduce clase.mp3",
         ):
@@ -231,7 +335,7 @@ class EstadoDeLaPC(unittest.TestCase):
                 '"svchost.exe","4","Services","0","1,048,576 K"\r\n"llama-server.exe","9","Console","1","104.858 K"\r\n'
         with patch.object(computadora.subprocess, "run") as run:
             run.return_value.stdout = lista.encode()
-            self.assertEqual(computadora.que_ocupa(), "lo que más memoria usa: chrome 1.5 GB, Windows 1.0 GB, yo misma 0.1 GB")
+            self.assertEqual(computadora.que_ocupa(), "lo que más memoria usa: chrome 1.5 GB, Windows 1.0 GB, yo mismo 0.1 GB")
             run.side_effect = OSError
             self.assertIn("No pude ver", computadora.que_ocupa())
 

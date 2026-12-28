@@ -26,6 +26,8 @@ class Llamado(unittest.TestCase):
             "¡Hola, The Vision! Pon música": "Pon música",
             "Bición, cuánto es 5 + 5": "cuánto es 5 + 5",
             "Lisión, pausa la música": "pausa la música",
+            "La Vision, abre Word": "abre Word",
+            "Hola, La Visión. ¿Estás ahí?": "¿Estás ahí?",
             "Vision.": "",
         }
         for dicho, pedido in casos.items():

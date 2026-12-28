@@ -1,5 +1,5 @@
 """Interfaz de consola."""
-from . import agente, config, programador, router
+from . import agente, buscador, config, herramientas, motor, programador, router
 from .memoria import Memoria
 from .ollama import ErrorModelo
 from .rag import Indice
@@ -9,16 +9,26 @@ AYUDA = """Comandos:
   /programar <archivo.py> <pedido>   tres modelos crean el programa
   /indexar          lee la carpeta 'documentos'
   /recordar <dato>  guarda una nota permanente
-  /olvidar          borra historial y notas
+  /olvidar          borra historial, notas y lo que buscó en internet
   /ayuda            muestra esto
   /salir"""
 
 
+de_una_vez = False  # si aprobó todos los cambios de la tarea en curso
+
+
 def aprobar(nombre, argumentos):
+    global de_una_vez
+    if herramientas.ya_aprobado(nombre, de_una_vez):
+        return True
     print(f"\n  El agente quiere usar '{nombre}':")
     for clave, valor in argumentos.items():
         print(f"    {clave}: {valor}")
-    return input("  ¿Permitir? (s/n) ").strip().lower() == "s"
+    para_todo = nombre in herramientas.DE_LA_TAREA
+    respuesta = input(f"  ¿Permitir? (s/n{', t: sí a toda la tarea' * para_todo}) ").strip().lower()
+    toda = para_todo and respuesta == "t"
+    de_una_vez = de_una_vez or toda
+    return respuesta == "s" or toda
 
 
 def mostrar(pedazo):
@@ -31,7 +41,7 @@ def turno(texto, memoria, indice):
     tipo = router.elegir(pregunta)
     modelo = config.MODELOS[tipo]
     sistema = agente.contexto(memoria.notas(), indice.buscar(pregunta))
-    print(f"[{modelo}] pensando...")
+    print("pensando...")
     respuesta = agente.responder(modelo, pregunta, memoria.recientes(), sistema, aprobar, con_herramientas, mostrar)
     print()
     memoria.guardar("user", pregunta)
@@ -39,10 +49,13 @@ def turno(texto, memoria, indice):
 
 
 def main():
+    global de_una_vez
     config.DOCUMENTOS.mkdir(exist_ok=True)
     config.TRABAJO.mkdir(exist_ok=True)
+    if (hay := motor.instalados()) and not motor.elegir(hay):  # si falta un modelo, usa otro de los que hay
+        motor.hacer_propio()
     memoria, indice = Memoria(), Indice()
-    print("The Vision en tu PC. Escribe /ayuda para ver los comandos.")
+    print("Vision en tu PC. Escribe /ayuda para ver los comandos.")
     while True:
         try:
             texto = input("\ntu> ").strip()
@@ -52,6 +65,7 @@ def main():
             continue
         if texto == "/salir":
             break
+        de_una_vez = False
         try:
             if texto == "/ayuda":
                 print(AYUDA)
@@ -68,7 +82,8 @@ def main():
                 print("Anotado.")
             elif texto == "/olvidar":
                 memoria.olvidar()
-                print("Borré historial y notas.")
+                buscador.olvidar()
+                print("Borré el historial, tus notas y lo que busqué en internet.")
             elif texto.startswith("/") and not texto.startswith("/agente "):
                 print("No conozco ese comando. Usa /ayuda.")
             else:

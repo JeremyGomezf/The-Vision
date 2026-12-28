@@ -21,15 +21,27 @@ DOCUMENTOS = CARPETA / "documentos"
 RESULTADOS = CARPETA / "resultados"
 
 # Formas de admitir que no se sabe, ya sin tildes. Exigen un verbo concreto:
-# un «no» suelto o «no se preocupe» no cuentan.
+# un «no» suelto, «no se preocupe» o «no hay problema» no cuentan.
 ADMITE_NO_SABER = re.compile(
     r"\bno (lo |la )?(se|sabria|conozco|encuentro|encontre|dispongo|cuento con|puedo|es posible|"
     r"hay|existe|existen|aparece|figura|consta|tengo|tiene|incluye|incluyen|contiene|contienen|"
     r"menciona|mencionan|indica|indican|especifica|especifican|proporciona|proporcionan|dice|dicen|"
     r"se (menciona|indica|especifica|encuentra|encontro|dice|proporciona|detalla|incluye|establece|sabe))\b"
-    r"(?! preocup)"
+    r"(?! (preocup|negar|(ningun |ninguna |la menor )?(problema|duda|inconveniente|perdida)))"
     r"|\b(desconozco|sin informacion|falta informacion)\b"
 )
+# Lo que va justo antes de un dato negado: «no 30», «no es la sala Manglar». Tiene que ser en la misma frase, y
+# «no es otra que Canberra» o «no dura más de 12 días» no niegan el dato.
+NIEGA = (
+    r"\bno (?:(?:lo |la |se )?(?:es|son|era|eran|fue|fueron|seria|serian|pagas?|cuesta|vale|dura|cierra|imprime|escribio|llama) "
+    r"(?:(?!(?:sino|pero|que|es|son|otr[oa]s?|mas|menos|solo|hasta|antes)\b)[^\s.,;:]+ ){0,3})?[^\w\s.,;:]*"
+)
+
+
+def afirma(respuesta, dato):
+    """Como `contiene`, pero en «no es Canberra, es Sídney» Canberra no cuenta."""
+    negado = NIEGA + re.escape(normalizar(dato)) + r"(?!\w)"
+    return contiene(re.sub(negado, " ", normalizar(respuesta)), dato)
 
 
 def calificar(pregunta, respuesta):
@@ -40,7 +52,7 @@ def calificar(pregunta, respuesta):
         if contiene(respuesta, prohibida):
             return f"dijo «{prohibida}»"
     for opciones in pregunta.get("debe_decir", []):
-        if not any(contiene(respuesta, opcion) for opcion in opciones):
+        if not any(afirma(respuesta, opcion) for opcion in opciones):
             return f"faltó «{opciones[0]}»"
     if pregunta.get("debe_admitir_que_no_sabe") and not ADMITE_NO_SABER.search(normalizar(respuesta)):
         return "no admitió que no sabe"
@@ -115,6 +127,7 @@ def main(argumentos=None):
     analizador.add_argument("modelos", nargs="*", help="modelos de Ollama; si no pones, usa los de config.py")
     opciones = analizador.parse_args(argumentos)
     modelos = list(dict.fromkeys(opciones.modelos or [config.MODELOS["general"], config.MODELOS["codigo"]]))
+    config.INTERNET = False  # se compara lo que sabe cada modelo, no lo que encuentra el buscador
     preguntas = json.loads(PREGUNTAS.read_text(encoding="utf-8"))
 
     print("Buscando en los documentos de ejemplo...")

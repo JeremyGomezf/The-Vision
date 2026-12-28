@@ -12,7 +12,7 @@ function volumen(muestras) {
   return Math.sqrt(suma / muestras.length);
 }
 
-function hacerWav(trozos) {
+function hacerWav(trozos, hercios) {
   const muestras = trozos.reduce((n, t) => n + t.length, 0);
   const datos = new DataView(new ArrayBuffer(44 + muestras * 2));
   const letras = (lugar, texto) => [...texto].forEach((c, i) => datos.setUint8(lugar + i, c.charCodeAt()));
@@ -22,8 +22,8 @@ function hacerWav(trozos) {
   datos.setUint32(16, 16, true);
   datos.setUint16(20, 1, true); // sin comprimir
   datos.setUint16(22, 1, true); // un canal
-  datos.setUint32(24, HERCIOS, true);
-  datos.setUint32(28, HERCIOS * 2, true);
+  datos.setUint32(24, hercios, true);
+  datos.setUint32(28, hercios * 2, true);
   datos.setUint16(32, 2, true);
   datos.setUint16(34, 16, true);
   letras(36, "data");
@@ -40,20 +40,42 @@ function hacerWav(trozos) {
 
 export class Microfono {
   solo = true; // termina por su cuenta cuando la persona se queda callada
+  nombre = ""; // el del micrófono que eligió Windows
   #apertura = null;
   #toma = null; // la grabación en curso
   #nivel = 0;
   #ruido = 0.01; // lo que se oye cuando nadie habla; se va ajustando
+  #cuarto = null; // los volúmenes, mientras mide el ruido
+
+  /** Para conversar, el navegador limpia el sonido y le sube el volumen. Para copiar una voz hace falta tal cual es: `fiel`. */
+  constructor({ hercios = HERCIOS, fiel = false } = {}) {
+    Object.assign(this, { hercios, fiel });
+  }
+
+  /** Cuánto ruido hay sin que nadie hable, para distinguir después una voz baja. */
+  async oirElCuarto(segundos) {
+    await this.#abrir();
+    this.#cuarto = [];
+    await new Promise((seguir) => setTimeout(seguir, segundos * 1000));
+    const oidos = this.#cuarto.sort((a, b) => a - b);
+    this.#cuarto = null;
+    return (this.#ruido = oidos[oidos.length >> 1] ?? this.#ruido); // el del medio: un golpe suelto no cuenta
+  }
 
   nivel() {
     return this.#toma ? this.#nivel : 0;
   }
 
-  /** Devuelve el WAV, null si no se oyó a nadie, o undefined si se canceló. */
-  grabar({ espera = ESPERA } = {}) {
+  /** Lo último que oyó, para dibujarlo. Con null no está escuchando. */
+  onda() {
+    return this.#toma?.trozos.at(-1) ?? null;
+  }
+
+  /** Devuelve el WAV, null si no se oyó a nadie, o undefined si se canceló. Antes de hablar `minimo` segundos, espera más callado. */
+  grabar({ espera = ESPERA, silencio = SILENCIO_FINAL, minimo = 0 } = {}) {
     this.cancelar();
     return new Promise((fin, fallar) => {
-      const toma = (this.#toma = { trozos: [], conVoz: 0, callado: 0, total: 0, oyo: false, espera, fin });
+      const toma = (this.#toma = { trozos: [], conVoz: 0, callado: 0, hablado: 0, total: 0, oyo: false, espera, silencio, minimo, fin });
       this.#abrir().catch((error) => {
         if (this.#toma === toma) this.#toma = null;
         fallar(error);
@@ -64,7 +86,7 @@ export class Microfono {
   terminar() {
     const toma = this.#toma;
     if (!toma?.total) this.solo = true; // soltaron la tecla antes de que abriera el micrófono
-    else this.#cerrarToma(toma.oyo ? hacerWav(toma.trozos) : null);
+    else this.#cerrarToma(toma.oyo ? hacerWav(toma.trozos, this.hercios) : null);
   }
 
   cancelar() {
@@ -96,9 +118,10 @@ export class Microfono {
 
   async #iniciar() {
     const entrada = await navigator.mediaDevices.getUserMedia({
-      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      audio: { channelCount: 1, echoCancellation: !this.fiel, noiseSuppression: !this.fiel, autoGainControl: !this.fiel },
     });
-    const contexto = new AudioContext({ sampleRate: HERCIOS });
+    this.nombre = entrada.getAudioTracks()[0].label;
+    const contexto = new AudioContext({ sampleRate: this.hercios });
     await contexto.audioWorklet.addModule("grabadora.js");
     const nodo = new AudioWorkletNode(contexto, "grabadora");
     nodo.port.onmessage = ({ data }) => this.#recibir(data);
@@ -107,20 +130,22 @@ export class Microfono {
   }
 
   #recibir(trozo) {
+    this.#cuarto?.push(volumen(trozo));
     const toma = this.#toma;
     if (!toma) return;
-    const segundos = trozo.length / HERCIOS;
+    const segundos = trozo.length / this.hercios;
     const fuerza = volumen(trozo);
-    const habla = fuerza > Math.max(0.012, this.#ruido * 3);
+    const habla = fuerza > Math.max(this.fiel ? 0.002 : 0.012, this.#ruido * 3);
     if (!habla) this.#ruido += (fuerza - this.#ruido) * 0.05;
-    this.#nivel = Math.min(1, fuerza * 7);
+    this.#nivel = Math.min(1, fuerza * (this.fiel ? 14 : 7)); // sin que el navegador le suba el volumen, llega más bajo
     toma.total += segundos;
     toma.conVoz = habla ? toma.conVoz + segundos : Math.max(0, toma.conVoz - segundos / 4);
     toma.callado = habla ? 0 : toma.callado + segundos;
+    if (toma.oyo && habla) toma.hablado += segundos;
     toma.oyo ||= toma.conVoz > 0.18; // un golpe en la mesa dura menos
     toma.trozos.push(trozo);
     if (!toma.oyo) toma.trozos.splice(0, toma.trozos.length - Math.ceil((ANTES + 0.2) / segundos));
-    const callo = this.solo && (toma.oyo ? toma.callado > SILENCIO_FINAL : toma.total > toma.espera);
+    const callo = this.solo && (toma.oyo ? toma.callado > (toma.hablado < toma.minimo ? 2.5 : toma.silencio) : toma.total > toma.espera);
     if (callo || (toma.oyo && toma.total > MAXIMO)) this.terminar();
   }
 }
@@ -132,20 +157,24 @@ export class Altavoz {
   #tanda = 0; // cambia al callarse: lo que se pidió antes ya no suena
   #muestras = new Float32Array(512);
 
-  /** `pedirAudio(texto)` devuelve un WAV; `alTerminar` se llama cuando ya no queda nada por decir. */
-  constructor(pedirAudio, alTerminar) {
-    this.pedirAudio = pedirAudio;
-    this.alTerminar = alTerminar;
+  /** `pedirAudio(texto, voz)` devuelve un WAV; `alTerminar` se llama cuando ya no queda nada por decir. Si es `natural()`, suena sin eco. */
+  constructor(pedirAudio, alTerminar, natural = () => false) {
+    Object.assign(this, { pedirAudio, alTerminar, natural });
   }
 
   get hablando() {
     return this.#cola.length > 0 || this.#sonando !== null;
   }
 
-  nivel() {
-    if (!this.#sonando) return 0;
+  onda() {
+    if (!this.#sonando) return null;
     this.medidor.getFloatTimeDomainData(this.#muestras);
-    return Math.min(1, volumen(this.#muestras) * 4.5);
+    return this.#muestras;
+  }
+
+  nivel() {
+    const onda = this.onda();
+    return onda ? Math.min(1, volumen(onda) * 4.5) : 0;
   }
 
   /** Un eco muy corto que vuelve sobre sí mismo: le da a la voz un tono metálico. */
@@ -158,6 +187,7 @@ export class Altavoz {
     eco.delayTime.value = 0.009;
     vuelta.gain.value = 0.38;
     mezcla.gain.value = 0.45;
+    this.directa = final;
     this.entrada.connect(final);
     this.entrada.connect(eco).connect(vuelta).connect(eco);
     eco.connect(mezcla).connect(final);
@@ -180,9 +210,9 @@ export class Altavoz {
   }
 
   /** Pide el audio enseguida, aunque todavía esté sonando la frase anterior: así no hay pausas entre frases. */
-  decir(texto) {
+  decir(texto, voz) {
     if (!this.#contexto) this.#preparar();
-    const audio = this.pedirAudio(texto).then((wav) => this.#contexto.decodeAudioData(wav));
+    const audio = this.pedirAudio(texto, voz).then((wav) => this.#contexto.decodeAudioData(wav));
     audio.catch(() => {}); // se atiende al llegar su turno
     this.#cola.push(audio);
     if (!this.#sonando) this.#seguir(this.#tanda);
@@ -208,8 +238,9 @@ export class Altavoz {
     await this.#contexto.resume();
     const fuente = this.#contexto.createBufferSource();
     fuente.buffer = audio;
-    fuente.playbackRate.value = 0.96; // apenas más grave
-    fuente.connect(this.entrada);
+    const natural = this.natural(); // con la voz de la persona, el eco y el tono grave la harían sonar a otra
+    fuente.playbackRate.value = natural ? 1 : 0.96;
+    fuente.connect(natural ? this.directa : this.entrada);
     this.#sonando = fuente;
     await new Promise((resolver) => {
       fuente.onended = resolver;

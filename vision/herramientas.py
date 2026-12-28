@@ -15,7 +15,7 @@ from datetime import datetime
 from itertools import islice
 from pathlib import Path
 
-from . import computadora, config, diapositivas, ejecucion, excel, lector, oficina, word
+from . import buscador, computadora, config, diapositivas, ejecucion, excel, internet, lector, oficina, rastreador, word
 from .calculadora import calcular
 from .formulas import en_simbolos
 from .lector import leer_texto
@@ -455,12 +455,22 @@ HERRAMIENTAS = {
         restaurar, "Devuelve un archivo a como estaba antes del último cambio, o recupera uno borrado",
         _ARCHIVO, pide_permiso=True),
     "ejecutar_python": Herramienta(ejecutar_python, "Ejecuta un archivo .py", _ARCHIVO, pide_permiso=True),
+    "buscar_en_internet": Herramienta(
+        buscador.buscar, "Busca en internet lo que no sabes o quizá cambió, y dice qué cuentan varias páginas",
+        {"texto": "la pregunta, como ¿quién es el presidente de Ecuador?"}, pide_permiso=True),
+    "leer_pagina": Herramienta(
+        internet.leer, "Lee una página web que dio el usuario o que ya encontraste",
+        {"direccion": "completa, como https://es.wikipedia.org/wiki/Quito", "dato": "qué se busca en ella"}, ("dato",), pide_permiso=True),
 }
+DE_INTERNET = {"buscar_en_internet", "leer_pagina"}
 if sys.platform == "win32":
     HERRAMIENTAS |= {
         "abrir": Herramienta(
-            computadora.abrir, "Abre un programa instalado, una carpeta personal o una página web. No sirve para cerrar nada",
+            computadora.abrir, "Abre un programa instalado, una carpeta personal o una página web",
             {"nombre": "por ejemplo calculadora, descargas o wikipedia.org"}, pide_permiso=True),
+        "ventana": Herramienta(
+            computadora.ventana, "Cierra, minimiza o trae al frente un programa que ya está abierto",
+            {"accion": "cerrar, minimizar o traer", "nombre": "el programa, como word"}, pide_permiso=True),
         "sonido": Herramienta(
             computadora.sonido, "Cambia el volumen, o pausa y pasa lo que ya está sonando. No puede elegir qué suena",
             {"accion": f"un volumen de 0 a 100, o {', '.join(computadora.TECLAS)}"}),
@@ -506,12 +516,26 @@ EN_PALABRAS = {
     "restaurar": "devolver {archivo} a como estaba",
     "ejecutar_python": "ejecutar {archivo}",
     "abrir": "abrir {nombre}",
+    "ventana": "{accion} {nombre}",
+    "energia": "{accion} la PC",
+    "buscar_en_internet": "buscar «{texto}» en internet",
+    "leer_pagina": "entrar a {direccion}",
     "probar_con_ejemplos": "probarlo con estos ejemplos",
     "volver_a_la_version_anterior": "devolver {archivo} a como estaba",
     "guardar_guia": "guardar la guía en {archivo}",
     "olvidar": "olvidar esto",
-    "olvidar_todo": "borrar el historial y tus notas",
+    "olvidar_todo": "borrar el historial, tus notas y lo que busqué en internet",
 }
+
+
+# Todo esto se queda en `trabajo` y tiene respaldo, así que se puede aprobar de una vez para la tarea entera.
+# Borrar y ejecutar se preguntan siempre.
+DE_LA_TAREA = {"escribir", "reemplazar", "mover", "copiar", "crear_carpeta", "restaurar"}
+
+
+def ya_aprobado(accion, toda_la_tarea):
+    """Si no hace falta preguntar: lo aprobó para toda la tarea, o en esta PC eligió que no le pregunten."""
+    return accion in DE_LA_TAREA and toda_la_tarea or config.PERMISOS == "libre" and accion in DE_LA_TAREA | DE_INTERNET | {"abrir"}
 
 
 def en_palabras(accion, datos):
@@ -524,6 +548,8 @@ HECHO = {
     "leer": "leí {archivo}",
     "buscar": "busqué «{texto}»",
     "ejecutar_python": "ejecuté {archivo}",
+    "buscar_en_internet": "busqué «{texto}» en internet",
+    "leer_pagina": "leí {direccion}",
     "hora_en": "miré la hora de {zona}",
     "estado_pc": "miré cómo está la PC",
 }
@@ -594,8 +620,16 @@ def detallar(nombre, argumentos):
         codigo = leer_texto(ruta)[0]
         detalle["código"] = "\n" + visible(codigo)
         detalle.update(advertencia(codigo, ruta.parent))
+    elif nombre == "buscar_en_internet":
+        detalle["sale de tu PC"] = "solo esas palabras, hacia Wikipedia. En las demás páginas solo entro a leer"
+        if rastreador.falta():
+            detalle["la primera vez"] = f"bajo además la lista de páginas de {len(rastreador.sitios())} sitios, para encontrar mejor: 60 MB en tu disco"
+    elif nombre == "leer_pagina":
+        detalle = {"direccion": internet.revisar(argumentos["direccion"])}  # tal como se va a pedir
     elif nombre == "abrir":
         detalle = {"nombre": computadora.encontrar(argumentos["nombre"])[0]}
+    elif nombre == "ventana":
+        detalle["nombre"] = computadora.encontrar_ventana(argumentos["nombre"])[0]
     return detalle
 
 

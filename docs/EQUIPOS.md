@@ -2,9 +2,11 @@
 
 | Integrante | RAM | Tarjeta gráfica | Modelo que le funciona | Segundos por respuesta |
 | --- | --- | --- | --- | --- |
-| Jeremy | | | | |
-| Adrian | | | | |
+| Jeremy | 32 GB | Intel Iris Xe integrada: todo corre en el procesador, un i7-1185G7 | gemma4:e2b (27 de 28 en la evaluación) | 3.2, y empieza a contestar en 1. Si piensa antes, 23 |
 | Donovan | 16 GB | RTX 3060 Laptop, 6 GB | gemma4:e4b para todo | 0.6 (la primera, hasta 75: carga desde un disco externo) |
+
+Sin tarjeta gráfica, prueba con cuántos hilos va más rápido (`VISION_HILOS`). En la PC de Jeremy, que tiene 4 núcleos y 8 hilos,
+el modelo escribe 11 tokens por segundo con lo que elige Ollama (4 hilos), 12 con 6 y 13 con 8.
 
 ## Con menos de 6 GB de tarjeta gráfica, o sin ella
 

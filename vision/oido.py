@@ -11,7 +11,8 @@ INSTRUCCION = (
     "The audio is in Spanish."
 )
 # Cómo suele escribir su nombre el modelo que transcribe, con lo que la gente dice antes al llamar a alguien.
-NOMBRE = re.compile(r"\W*(?:(?:oye|hey|ey|hola|ok|okey|okay|a ver)\W+)*(?:(?:the|de|da)\W+)?[vbl]i[sc]i?on\b")
+# «La Vision, abre Word» es con él; «la visión del proyecto», no: con «la», hace falta la coma.
+NOMBRE = re.compile(r"\W*(?:(?:oye|hey|ey|hola|ok|okey|okay|a ver)\W+)*(?:(?:the|de|da)\W+|la\W+(?=\w+[,.:;!?]))?[vbl]i[sc]i?on\b")
 
 
 def transcribir(wav):

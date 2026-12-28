@@ -90,10 +90,31 @@ class Pruebas(unittest.TestCase):
         for respuestas in ([falla(caido), falla(caido)], [falla(b"model requires more system memory")]):
             with (
                 patch("urllib.request.urlopen", side_effect=respuestas) as pedido,
-                self.assertRaisesRegex(ollama.ErrorModelo, "respondió 500"),
+                self.assertRaises(ollama.ErrorModelo) as error,
             ):
                 ollama.chat("m", [])
+            self.assertIn("respondió 500", error.exception.detalle)
             self.assertEqual(pedido.call_count, len(respuestas))
+
+    def test_los_errores_se_entienden(self):
+        """A la persona nunca le llega el JSON de Ollama. Lo que dijo de verdad queda en `detalle`."""
+        for codigo, dicho, dice in (
+            (404, """{"error":"model 'gemma4:e4b' not found"}""", "instalarla"),
+            (500, '{"error":"model requires more system memory (9 GiB) than is available (3 GiB)"}', "memoria"),
+            (500, '{"error":"algo raro"}', "otra vez"),
+        ):
+            falla = urllib.error.HTTPError("", codigo, "", {}, io.BytesIO(dicho.encode()))
+            with (
+                self.subTest(dicho), patch("urllib.request.urlopen", side_effect=falla),
+                self.assertRaises(ollama.ErrorModelo) as error,
+            ):
+                ollama.chat("m", [])
+            self.assertIn(dice, str(error.exception))
+            self.assertNotRegex(str(error.exception), r"[{}]|respondió \d")
+            self.assertIn(dicho, error.exception.detalle)
+        with patch("urllib.request.urlopen", side_effect=ConnectionRefusedError(10061, "denegó")), self.assertRaises(ollama.ErrorModelo) as error:
+            ollama.chat("m", [])
+        self.assertNotIn("10061", str(error.exception))
 
     def test_busqueda_en_documentos(self):
         def falso(textos):

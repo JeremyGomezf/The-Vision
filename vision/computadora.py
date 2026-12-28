@@ -1,4 +1,5 @@
-"""Lo que The Vision hace en tu PC fuera de sus carpetas: abrir cosas, mover el sonido y el brillo, y decir cómo está todo.
+"""Lo que The Vision hace en tu PC fuera de sus carpetas: abrir y cerrar cosas, mover el sonido y el brillo, bloquearla o
+apagarla, y decir cómo está todo.
 
 Solo abre lo que ya está en tu menú Inicio, tus carpetas personales o una página web. Nunca ejecuta una orden
 escrita por el modelo. Por ahora es solo para Windows.
@@ -13,10 +14,11 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import unicodedata
 import webbrowser
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from urllib.parse import quote_plus
@@ -152,9 +154,9 @@ def capturar():
     return "Elige qué parte de la pantalla quieres. Después pégala aquí con Ctrl+V y la miramos."
 
 
-def buscar_en_internet(texto):
+def buscar_en_google(texto):
     webbrowser.open(f"https://www.google.com/search?q={quote_plus(texto)}")
-    return "Te abrí la búsqueda en el navegador. Yo no la veo, pero si me muestras esa ventana la leemos juntos."
+    return "Te abrí la búsqueda en Google. Yo no la veo: si quieres que lo busque yo, dime «búscalo»."
 
 
 def buscar_en_youtube(texto):
@@ -177,6 +179,130 @@ def mostrar(ruta):
         os.startfile(ruta)
     else:
         subprocess.Popen(f'explorer.exe /select,"{ruta}"')
+
+
+# --- Ventanas
+
+PEDIR_CIERRE = 0x0010  # WM_CLOSE: lo mismo que pulsar la X, así cada programa pregunta si quieres guardar
+TECLA_SIN_USO = 0xE8
+VENTANA = {"cerrar": "", "minimizar": "Minimicé {}.", "traer": "Traje {} al frente."}
+
+
+def _ventanas():
+    """(identificador, título, programa) de las que salen en la barra de tareas."""
+    from ctypes import wintypes
+
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    abiertas = []
+
+    def programa(ventana):
+        quien, ruta, largo = wintypes.DWORD(), ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        user32.GetWindowThreadProcessId(ventana, ctypes.byref(quien))
+        if not (proceso := wintypes.HANDLE(kernel32.OpenProcess(0x1000, False, quien))):  # 0x1000: solo ver cuál es
+            return ""
+        kernel32.QueryFullProcessImageNameW(proceso, 0, ruta, ctypes.byref(largo))
+        kernel32.CloseHandle(proceso)
+        return ruta.value.rpartition("\\")[2].rpartition(".")[0]
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def ver(numero, _):
+        ventana, titulo, oculta = wintypes.HWND(numero), ctypes.create_unicode_buffer(512), wintypes.DWORD()
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(ventana, 14, ctypes.byref(oculta), 4)  # las suspendidas dicen ser visibles
+        de_otra = user32.GetWindow(ventana, 4) or user32.GetWindowLongW(ventana, -20) & 0x80
+        # Cerrar el escritorio, que también es una ventana, abre el menú de apagar.
+        if user32.IsWindowVisible(ventana) and not oculta.value and not de_otra and numero != user32.GetShellWindow():
+            if user32.GetWindowTextW(ventana, titulo, 512):
+                abiertas.append((numero, titulo.value, programa(ventana)))
+        return True
+
+    user32.EnumWindows(ver, 0)
+    return abiertas
+
+
+def _a_la_ventana(numero, accion):
+    """Devuelve si Windows lo aceptó: a un programa abierto como administrador no se le puede pedir nada."""
+    from ctypes import wintypes
+
+    user32, ventana = ctypes.windll.user32, wintypes.HWND(numero)
+    if accion == "cerrar":
+        return bool(user32.PostMessageW(ventana, PEDIR_CIERRE, 0, 0))
+    if accion == "minimizar":
+        user32.ShowWindow(ventana, 6)
+        return bool(user32.IsIconic(ventana))
+    if user32.IsIconic(ventana):
+        user32.ShowWindow(ventana, 9)
+    # Sin una tecla de por medio, Windows no deja que un programa ponga otro delante. Esta no hace nada: con Alt quedaba
+    # abierto el menú de la ventana, y después no obedecía al pedirle que se cerrara.
+    _pulsar(TECLA_SIN_USO)
+    return bool(user32.SetForegroundWindow(ventana))
+
+
+def encontrar_ventana(nombre):
+    """Convierte lo que dijo la persona en (nombre claro, sus ventanas). Mira el programa, no lo que tenga abierto dentro."""
+    buscado = SOBRA.sub("", normalizar(nombre)).strip(" .")
+    buscado = APODOS.get(buscado, buscado)
+    suyas = defaultdict(dict)
+    for numero, titulo, programa in _ventanas():
+        if titulo.rpartition(" · ")[2] == "Vision":  # la suya la abre un navegador: «cierra Edge» la cerraba también
+            continue
+        # «Carta - Word», «Notas: Bloc de notas». Spotify pone ahí la canción: por eso cuenta también el nombre del programa.
+        final = re.split(r" [-–—] |: ", titulo.replace("\u200b", ""))[-1]
+        for suyo in final, programa:
+            suyas[normalizar(suyo)][numero] = suyo
+    if not (parecidos := _parecidos(buscado, [suyo for suyo in suyas if suyo])):
+        raise ValueError(f"no veo ninguna ventana de «{nombre}»")
+    elegidas = suyas[min(parecidos, key=len)]
+    return next(iter(elegidas.values())), list(elegidas)
+
+
+def ventana(accion, nombre):
+    accion = normalizar(accion)
+    if accion not in VENTANA:
+        raise ValueError(f"no conozco «{accion}»; puede ser {', '.join(VENTANA)}")
+    claro, numeros = encontrar_ventana(nombre)
+    if accion == "traer":
+        numeros = numeros[:1]
+    if not all([_a_la_ventana(numero, accion) for numero in numeros]):
+        raise ValueError(f"Windows no me dejó {accion} {claro}")
+    if accion != "cerrar":
+        return VENTANA[accion].format(claro)
+    cuantas = f" con sus {len(numeros)} ventanas" if len(numeros) > 1 else ""
+    return f"Le pedí a {claro} que se cierre{cuantas}. Si sigue ahí, mira su ventana: puede tener algo sin guardar."
+
+
+# --- Bloquear y apagar
+
+ENERGIA = {
+    "suspender": "Suspendo la PC en unos segundos.",
+    "reiniciar": "Reinicio la PC en unos segundos. Si algún programa tiene algo sin guardar, Windows te va a preguntar.",
+    "apagar": "Apago la PC en unos segundos. Si algún programa tiene algo sin guardar, Windows te va a preguntar.",
+}
+DESPEDIDA = 4  # segundos, para que alcance a decirlo
+
+
+def _bloquear():
+    return ctypes.windll.user32.LockWorkStation()
+
+
+def bloquear():
+    if not _bloquear():
+        raise ValueError("Windows no me dejó bloquear la PC")
+    return "Bloqueé la PC."
+
+
+def energia(accion):
+    """Solo se llama después de un clic de la persona. No es una herramienta del modelo: ni siquiera puede pedirlo."""
+    if accion not in ENERGIA:
+        raise ValueError(f"no conozco «{accion}»; puede ser {', '.join(ENERGIA)}")
+
+    def hacer():
+        if accion == "suspender":
+            ctypes.windll.powrprof.SetSuspendState(0, 0, 0)
+        else:  # con un tiempo mayor que 0, Windows cierra todo a la fuerza y se pierde lo que no guardaste
+            subprocess.Popen(["shutdown.exe", "/s" if accion == "apagar" else "/r", "/t", "0"])
+
+    threading.Timer(DESPEDIDA, hacer).start()
+    return ENERGIA[accion]
 
 
 # --- Sonido y brillo
@@ -327,7 +453,7 @@ def memoria():
 SON_DE = {
     **dict.fromkeys(("svchost", "dwm", "explorer", "Memory Compression", "System", "SearchHost"), "Windows"),
     **dict.fromkeys(("TiWorker", "TrustedInstaller"), "las actualizaciones de Windows"), "MsMpEng": "el antivirus de Windows",
-    **dict.fromkeys(("llama-server", "ollama"), "yo misma"), **dict.fromkeys(("msedge", "msedgewebview2"), "Edge"),
+    **dict.fromkeys(("llama-server", "ollama"), "yo mismo"), **dict.fromkeys(("msedge", "msedgewebview2"), "Edge"),
 }
 
 
@@ -390,13 +516,14 @@ _CANCION = (
     r"(?:una |la |las )?(?:cancion(?:es)?|musica) (?!anterior|siguiente|otra vez|de nuevo|mas |(?:en|a) (?:la|el|mi|un)\b).+"
 )
 _NIVEL = rf"(?:al?|en) (\d{{1,3}}|{'|'.join(NIVELES)})(?: ?%| por ciento)?"
-_WEB = r"en (?:internet|google|la web)"
 _CUANDO = (
     r"(?:en (?:\d+|un|una|media|dos|tres|cinco|diez|quince|veinte|treinta) (?:segundo|minuto|hora)s?"
     r"|a las? (?:\d+|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce))"
 )
+_EQUIPO = r"(?:la |mi |el |esta )?(?:pc|compu|computadora|computador|laptop|equipo|ordenador)"
+_VENTANA_DE = r"(?:la ventana de |las ventanas de )?"
 ORDENES = {
-    rf"{_PUEDES}(?:{_BUSCA} {_WEB}|googlea|googlear) (.+)|{_PUEDES}{_BUSCA} (.+) {_WEB}": buscar_en_internet,
+    rf"{_PUEDES}(?:{_BUSCA} en google|googlea|googlear) (.+)|{_PUEDES}{_BUSCA} (.+) en google": buscar_en_google,
     rf"{_PUEDES}(?:{_BUSCA}|{_PON}) en youtube (.+)|{_PUEDES}(?:{_BUSCA}|{_PON}) (.+) en youtube": buscar_en_youtube,
     rf"{_PUEDES}{_PON}(?: algo de| un poco de| la)? musica": poner_musica,
     rf"{_PUEDES}{_PON} ({_CANCION})|{_PUEDES}ponme (algo de .+)"
@@ -407,6 +534,10 @@ ORDENES = {
         capturar,
     rf"{_PUEDES}minimiza(?:r)? (?:todo|(?:todas )?las ventanas)|(?:muestra|muestrame|ensename) el escritorio": mostrar_escritorio,
     rf"{_PUEDES}(?:abre|abreme|abrir|abrirme) (.+)": abrir,
+    rf"{_PUEDES}(?:cierra|cierrame|cerrar|cerrarme) {_VENTANA_DE}(.+)": lambda nombre: ventana("cerrar", nombre),
+    rf"{_PUEDES}(?:minimiza|minimizar) {_VENTANA_DE}(.+)": lambda nombre: ventana("minimizar", nombre),
+    rf"{_PUEDES}(?:trae|traer|pon|poner|pasa|pasar) {_VENTANA_DE}(.+) (?:al frente|adelante)": lambda nombre: ventana("traer", nombre),
+    rf"{_PUEDES}bloquea(?:r|me)? (?:{_EQUIPO}|la pantalla|la sesion)": bloquear,
     r"que horas? (?:es|son)|dime la hora": hora,
     rf"(?:a )?que horas? (?:sera|seran|va a ser|van a ser|es) (?:en|dentro de) ({_RATO})": hora_dentro_de,
     r"(?:hoy )?que (?:dia|fecha) (?:es|estamos|tenemos)(?: hoy)?|(?:a|en) que (?:dia |fecha )?estamos(?: hoy)?|dime la fecha":
@@ -426,6 +557,26 @@ ORDENES = {
 }
 
 
+PIDE_ENERGIA = {
+    rf"{_PUEDES}(?:apaga|apagar|apagame) {_EQUIPO}": "apagar",
+    rf"{_PUEDES}(?:reinicia|reiniciar|reiniciame) {_EQUIPO}": "reiniciar",
+    rf"{_PUEDES}(?:(?:suspende|suspender|duerme) {_EQUIPO}|(?:pon|poner) {_EQUIPO} a dormir)": "suspender",
+}
+
+
+def _sin_adornos(texto):
+    """Compuesto y con espacios simples mide lo mismo que normalizado: así se busca «este año», no «este ano»."""
+    return " ".join(re.sub(r"[¿?¡!,;]|\.$|\bpor favor\b", " ", unicodedata.normalize("NFC", texto)).split())
+
+
+def energia_pedida(texto):
+    """Si pide apagar, reiniciar o suspender la PC, cuál; si no, None. Hay que pedirle permiso antes de hacerlo."""
+    if sys.platform != "win32":
+        return None
+    dicho = normalizar(_sin_adornos(texto))
+    return next((accion for patron, accion in PIDE_ENERGIA.items() if re.fullmatch(patron, dicho)), None)
+
+
 def orden_directa(texto):
     """Cumple una orden sencilla y devuelve qué decir, o None si le toca al modelo.
 
@@ -433,8 +584,7 @@ def orden_directa(texto):
     """
     if sys.platform != "win32":
         return None
-    # Compuesto y con espacios simples mide lo mismo que normalizado: así se busca «este año», no «este ano».
-    texto = " ".join(re.sub(r"[¿?¡!,;]|\.$|\bpor favor\b", " ", unicodedata.normalize("NFC", texto)).split())
+    texto = _sin_adornos(texto)
     for patron, cumplir in ORDENES.items():
         if orden := re.fullmatch(patron, normalizar(texto)):
             datos = [texto[slice(*orden.span(i + 1))] for i, dato in enumerate(orden.groups()) if dato]

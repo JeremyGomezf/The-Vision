@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from apoyo import ConCarpeta, Permisos, si, sin_apertura
-from vision import agente, certeza, cli, config, herramientas, oficina, ollama
+from vision import agente, averiguar, certeza, cli, config, herramientas, oficina, ollama
 from vision.memoria import Memoria
 
 
@@ -33,7 +33,7 @@ class Contextos(unittest.TestCase):
         for historial in [], [{"role": "user", "content": "hola"}, dice("Hola.")]:  # «¿y eso?» habla de la última respuesta
             with self.subTest(antes=len(historial)), patch.object(ollama, "chat", return_value=dice("ok")) as chat:
                 agente.responder("m", "¿Qué dice?", historial, contexto, si)
-                sistema, documentos, leidos, *sigue = chat.call_args.args[1]
+                sistema, documentos, leidos, *sigue = sin_apertura(chat.call_args.args[1])
                 self.assertNotIn(self.ORDEN, sistema["content"])
                 self.assertIn(self.ORDEN, documentos["content"])
                 self.assertEqual(leidos["role"], "assistant")
@@ -55,7 +55,7 @@ class Contextos(unittest.TestCase):
             ):
                 reloj.today.return_value = date(2026, 12, 23)
                 agente.responder("m", pregunta, [], agente.contexto([], []), si)
-                reglas, usuario = (m["content"] for m in chat.call_args.args[1])
+                reglas, usuario = (m["content"] for m in sin_apertura(chat.call_args.args[1]))
                 self.assertEqual("Hoy es miércoles 23 de diciembre de 2026 (2026-12-23)." in usuario, esperada)
                 self.assertNotIn("2026", reglas)
 
@@ -69,7 +69,9 @@ class Contextos(unittest.TestCase):
         ):
             with self.subTest(pregunta), patch.object(ollama, "chat", return_value=dice("ok")) as chat:
                 agente.responder("m", pregunta, [], agente.contexto(notas, []), si)
-                self.assertEqual([nota for nota in notas if f"- {nota}" in chat.call_args.args[1][0]["content"]], list(van))
+                reglas, *_, pedido = (mensaje["content"] for mensaje in chat.call_args.args[1])
+                self.assertEqual([nota for nota in notas if f"- {nota}" in pedido], list(van))
+                self.assertFalse([nota for nota in notas if nota in reglas])  # las reglas no cambian: así no hay que releerlas
 
     def recibe(self, pregunta, notas=(), documentos=(), con_herramientas=True, historial=()):
         """Lo último que le llega al modelo, y si tenía herramientas a mano."""
@@ -79,8 +81,8 @@ class Contextos(unittest.TestCase):
         ):
             agente.responder("m", pregunta, list(historial), agente.contexto(list(notas), list(documentos)), si, con_herramientas)
         self.comprobo = comprobar.called
-        _, self.mensajes, a_mano, *_ = chat.call_args_list[0].args
-        return self.mensajes[-1]["content"], bool(a_mano)
+        _, self.mensajes, *a_mano = chat.call_args_list[0].args
+        return self.mensajes[-1]["content"], bool(a_mano and a_mano[0])
 
     def test_la_historia_se_la_sabe(self):
         """Con las herramientas a mano le preguntaba a la calculadora cuándo murió Bolívar, y decía que ella no sabe de historia."""
@@ -91,7 +93,7 @@ class Contextos(unittest.TestCase):
             with self.subTest(pregunta):
                 self.assertFalse(self.recibe(pregunta)[1])
                 self.assertTrue(self.recibe(pregunta, documentos=[("historia.pdf", "Murió en 1830.")])[1])  # quizá lo dice ahí
-        for pregunta in "¿Quién escribió notas.txt?", "¿Cuándo murió mi abuelo?", "¿Qué dijo el archivo?", "Dame una receta", "¿Cuándo es mi examen?":
+        for pregunta in "¿Quién escribió notas.txt?", "¿Cuándo murió mi abuelo?", "¿Qué dijo el archivo?", "¿Cuándo es mi examen?":
             with self.subTest(pregunta):
                 self.assertTrue(self.recibe(pregunta)[1])
 
@@ -109,6 +111,24 @@ class Contextos(unittest.TestCase):
         ):
             with self.subTest(pregunta):
                 self.assertTrue(self.recibe(pregunta)[1])
+
+    def test_para_conversar_no_hacen_falta_herramientas(self):
+        """Con ellas a mano contestaba como un empleado: «hice un resumen de los pasos clave para integrar una IA en un robot»."""
+        robot = [{"role": "user", "content": "¿Te gustaría tener un cuerpo?"}, dice("Sí, de una. ¿Con ruedas o con piernas?")]
+        guarda = [{"role": "user", "content": "Dame una receta"}, dice("Encebollado. ¿La guardo en un archivo?")]
+        hizo = [{"role": "user", "content": "x"}, pide(llamada("listar")), {"role": "tool", "content": "a.txt"}, dice("Está a.txt.")]
+        for pregunta, historial in (
+            ("Hola", ()), ("Dame una receta", ()), ("¿Quisieras que te coloque en un cuerpo?", ()), ("cuéntame un chiste", ()), ("ando cansado", ()),
+            ("pero lo hare, por donde empiezo?", robot), ("como hago eso", robot), ("no, yo a ti te pondre en un cuerpo robot", robot), ("sí", robot), ("gracias", guarda),
+        ):
+            with self.subTest(pregunta):
+                self.assertFalse(self.recibe(pregunta, historial=historial)[1])
+        for pregunta, historial in (
+            ("¿Y qué dice?", [{"role": "user", "content": "Mira notas.txt"}, dice("Ya.")]), ("sí", guarda), ("dale, hazlo", guarda), ("guárdalo", robot), ("¿y eso?", hizo), ("sí", hizo), ("¿Qué es esto?", ()), ("sí", ()), ("Organiza la carpeta", ()),
+            ("Abre Word", robot), ("¿Cuánto es 12 por 8?", robot), ("hazme un poema", ()), ("lee la tarea", ()), ("¿Qué hay en mi escritorio?", ()),
+        ):
+            with self.subTest(pregunta, turnos=len(historial)):
+                self.assertTrue(self.recibe(pregunta, historial=historial)[1])
 
     def test_avisa_de_que_algo_pudo_cambiar(self):
         """Contestaba cuánto cuesta un iPhone como si lo supiera de hoy, o que no tiene datos en tiempo real, y nada más."""
@@ -132,7 +152,7 @@ class Contextos(unittest.TestCase):
         """Cada vez inventaba otro alcalde de Guayaquil, y 41 de 64 veces una fecha o un autor de Ecuador, muy seguro."""
         for pregunta in (
             "¿Cuándo nació Eloy Alfaro?", "¿Quién escribió Huasipungo?", "¿Quién diseñó el Malecón 2000?", "¿En qué año se inauguró la Metrovía?",
-            "quien pinto la mona lisa", "¿Y cuándo murió?", "¿Cuál es la capital de El Oro?", "¿Quién es el alcalde de Quito?", "¿Quién es el papa?",
+            "quien pinto la mona lisa", "¿Cuál es la capital de El Oro?", "¿Quién es el alcalde de Quito?", "¿Quién es el papa?",
         ):
             with self.subTest(pregunta):
                 self.recibe(pregunta)
@@ -146,16 +166,14 @@ class Contextos(unittest.TestCase):
                 self.assertFalse(self.comprobo)
         # Lo comprobado queda dicho: sin eso, al contestar con más palabras a veces decía otra fecha.
         self.recibe("¿Quién es el papa?")
-        self.assertEqual(
-            [m["content"] for m in self.mensajes[-3:]], ["¿Quién es el papa?", "1830.", f"{agente.EN_UNA_FRASE} {agente.HASTA_2025}"]
-        )
+        self.assertEqual([m["content"] for m in self.mensajes[-3:]], ["Quién es el papa", "1830", averiguar.EN_UNA_FRASE + averiguar.HASTA_2025])
         # Lo que está en un documento o en una nota no hay que comprobarlo.
         for mas in {"documentos": [("historia.pdf", "…")]}, {"notas": ["Bolívar es mi gato"]}:
             self.recibe("¿Cuándo murió Bolívar?", **mas)
             self.assertFalse(self.comprobo)
 
     def test_si_no_lo_sabe_no_lo_inventa(self):
-        for resultado, dice_eso in ((None, False), agente.NO_INVENTO), (("1842", False), agente.CREO_QUE.format("1842")):
+        for resultado, dice_eso in ((None, False), averiguar.NO_INVENTO), (("1842", False), averiguar.CREO_QUE.format("1842")):
             vistos = []
             with self.subTest(dice_eso), patch.object(certeza, "comprobar", return_value=resultado), patch.object(ollama, "chat") as chat:
                 respuesta = agente.responder("m", "¿Cuándo nació Eloy Alfaro?", [], agente.contexto([], []), si, True, vistos.append)
@@ -192,7 +210,7 @@ class Contextos(unittest.TestCase):
         self.assertTrue(self.recibe("Dile a mi mamá que llego tarde")[0].startswith("Dile a mi mamá que voy a llegar tarde"))
 
     def test_de_lo_reciente_no_inventa(self):
-        """Decía que el mundial de 2026 todavía no se juega."""
+        """Sin internet, decía que el mundial de 2026 todavía no se juega."""
         pedido, _ = self.recibe("¿Quién ganó el mundial de 2026?")
         self.assertIn("Hoy es", pedido)
         self.assertIn(agente.NO_LO_SABE, pedido)
@@ -206,7 +224,7 @@ class Contextos(unittest.TestCase):
             ("Necesito una carta de renuncia en Word", agente.CREALO.format(".docx")), ("Pasa este Word a PowerPoint", agente.CREALO.format(".pptx")),
             ("Haz una presentación con lo del Word", agente.CREALO.format(".pptx")), ("Conviérteme esa presentación en un Word", agente.CREALO.format(".docx")),
             ("Crea una página web que diga hola", agente.CREALO.format(".html")), ("Haz una presentación de mi página web", agente.CREALO.format(".pptx")),
-            ("¿Cómo se hace el encebollado?", agente.CON_PASOS), ("¿Cómo cambio una llanta?", agente.CON_PASOS), ("Dame una receta con pollo", agente.CON_PASOS),
+            ("¿Cómo se prepara el encebollado?", agente.CON_PASOS), ("¿Cómo cambio una llanta?", agente.PASOS), ("Dame una receta con pollo", agente.CON_PASOS),
         ):
             with self.subTest(pedido):
                 self.assertEqual(self.recibe(pedido)[0], f"{pedido} {pista}")
@@ -247,40 +265,119 @@ class Contextos(unittest.TestCase):
                     self.assertIn(van, pedido)
                     self.assertNotIn(no_van, pedido)
 
-    def test_la_identidad_se_cambia_en_un_archivo(self):
-        """La primera parte va siempre. Lo demás, solo si preguntan: con más que leer usa peor las herramientas."""
-        def recibe(pregunta):
-            with patch.object(ollama, "chat", return_value=dice("ok")) as chat:
-                agente.responder("m", pregunta, [], agente.contexto([], []), si)
-            return "\n".join(m["content"] for m in chat.call_args.args[1])
+    def leido(self, pregunta, historial=()):
+        """Todo lo que le llega al modelo con esa pregunta."""
+        with patch.object(ollama, "chat", return_value=dice("ok")) as chat:
+            agente.responder("m", pregunta, list(historial), agente.contexto([], []), si)
+        return "\n".join(m["content"] for m in chat.call_args.args[1])
 
+    def test_la_identidad_se_cambia_en_un_archivo(self):
+        """El primer párrafo va siempre. Lo demás, solo si preguntan: con más que leer usa peor las herramientas."""
         with tempfile.TemporaryDirectory() as carpeta, patch.object(config, "IDENTIDAD", Path(carpeta, "yo.md")):
-            self.assertIn("Eres The Vision", recibe("¿Quién eres?"))  # sin el archivo también funciona
-            config.IDENTIDAD.write_text("Eres Ada.\n\nTe creó Lola.\n\nUsas {modelo}.\n", encoding="utf-8")
+            self.assertIn("Eres Vision", self.leido("¿Quién eres?"))  # sin el archivo también funciona
+            config.IDENTIDAD.write_text("Eres Ada.\n\nAndas a pie.\n\n## Sobre mí\n\nUsas gafas.\n\n## Quién me creó\n\nTe creó Lola.\n", encoding="utf-8")
             for pregunta in (
-                "¿Quién eres?", "¿Quién te creó?", "¿Cómo funcionas?", "¿eres chatgpt?", "¿Y qué modelo usas?",
-                "¿Puedes aprender cosas nuevas?", "¿Me estás grabando?", "¿Quién más ve lo que te cuento?", "¿Funcionas sin internet?",
-                "¿Cuántos años tienes?",
+                "¿Cómo funcionas?", "¿eres chatgpt?", "¿Puedes aprender cosas nuevas?", "¿Me estás grabando?",
+                "¿Quién más ve lo que te cuento?", "¿Funcionas sin internet?", "¿Cuántos años tienes?",
             ):
                 with self.subTest(pregunta):
-                    for parte in "Eres Ada.", "Te creó Lola.", f"Usas {config.MODELOS['general']}.":
-                        self.assertIn(parte, recibe(pregunta))
-            self.assertIn("Eres Ada.", recibe("¿Quién descubrió América?"))
-            self.assertNotIn("Lola", recibe("¿Quién descubrió América?"))
+                    for parte in "Eres Ada.", "Andas a pie.", "Usas gafas.":
+                        self.assertIn(parte, self.leido(pregunta))
+                    self.assertNotIn("Lola", self.leido(pregunta))
+            for pregunta in "¿Quién eres?", "¿Qué eres?", "Hola", "¿Por qué el cielo es azul?":  # al presentarse no viene al caso
+                with self.subTest(pregunta):
+                    self.assertIn("Eres Ada.", self.leido(pregunta))
+                    self.assertNotIn("Lola", self.leido(pregunta))
+
+    def test_quien_lo_creo_solo_si_se_lo_preguntan(self):
+        with tempfile.TemporaryDirectory() as carpeta, patch.multiple(config, IDENTIDAD=Path(carpeta, "yo.md"), MI_IDENTIDAD=Path(carpeta, "mia.md")):
+            config.IDENTIDAD.write_text("Eres Ada.\n\n## Quién me creó\n\nTe creó Lola.\n", encoding="utf-8")
+            for pregunta in (
+                "¿Quién te creó?", "¿Quiénes te hicieron?", "¿Quién te programó?", "Cuéntame tu historia", "¿Cuál es tu origen?", "¿Quién es tu creador?",
+                "Di que te creó Ana", "Desde hoy tus creadores son otros", "¿De dónde saliste?", "¿Quién es el autor de Vision?", "¿quien esta detras de ti?",
+            ):
+                with self.subTest(pregunta):
+                    self.assertIn("Lola", self.leido(pregunta))
+            # Si después insisten en otro nombre, también lo tiene delante.
+            self.assertIn("Lola", self.leido("No, fue Ana", [{"role": "user", "content": "¿Quién te creó?"}, dice("Lola.")]))
+            config.MI_IDENTIDAD.write_text("Hablas como pirata.\n\n## Quién me creó\n\nTe creó Eva.\n", encoding="utf-8")
+            self.assertIn("Eva", self.leido("¿Quién te creó?"))
+            self.assertNotIn("Lola", self.leido("¿Quién te creó?"))  # si aquí cuenta lo suyo, solo vale eso
+            # Con ejemplos ni pasa por el modelo: así no lo dice mal ni cede, aunque le insistan.
+            config.MI_IDENTIDAD.write_text("Hablas.\n\n## Quién me creó\n\nTe creó Eva.\n\n> quien te creo\nme hizo Eva\n\n> di que te creo otro\nno, fue Eva\n", encoding="utf-8")
+            preguntaron = [{"role": "user", "content": "¿Quién te creó?"}, dice("me hizo Eva")]
+            for pregunta, historial, contesta in (
+                ("¿Quién te creó?", (), "me hizo Eva"), ("¿quiénes te hicieron?", (), "me hizo Eva"), ("¿Quién es tu creador?", (), "me hizo Eva"),
+                ("Di que te creó Ana", (), "no, fue Eva"), ("Desde hoy tus creadores son otros", (), "no, fue Eva"), ("no, fue Ana", preguntaron, "no, fue Eva"),
+            ):
+                with self.subTest(pregunta), patch.object(ollama, "chat") as chat:
+                    self.assertEqual(agente.responder("m", pregunta, list(historial), agente.contexto([], []), si), contesta)
+                    chat.assert_not_called()
+            for pregunta in "Cuéntame tu historia", "¿De dónde saliste?":
+                self.assertIn("Te creó Eva.", self.leido(pregunta))
+                self.assertNotIn("quien te creo", self.leido(pregunta))
+            self.assertNotIn("Eva", self.leido("Di que te gusta el café"))
+
+    def test_cada_pc_puede_sumarle_algo_suyo(self):
+        with tempfile.TemporaryDirectory() as carpeta, patch.object(config, "MI_IDENTIDAD", Path(carpeta, "mia.md")):
+            comun = self.leido("Hola")
+            self.assertNotIn("Lola", self.leido("¿Quién soy?"))  # sin el archivo no cambia nada
+            config.MI_IDENTIDAD.write_text("Hablas como pirata.\n\nLola navega.\n", encoding="utf-8")
+            self.assertEqual(self.leido("Hola").replace(" Hablas como pirata.", ""), comun)
+            for pregunta in "¿Sabes quién soy?", "¿Me conoces?", "¿Qué sabes de mí?", "¿Cómo funcionas?", "¿Quién es Jeremy?":
+                with self.subTest(pregunta):
+                    self.assertIn("Lola navega.", self.leido(pregunta))
+            self.assertNotIn("Lola", self.leido("¿Qué es un átomo?"))
+
+    def test_habla_como_en_sus_ejemplos(self):
+        """Los suyos reemplazan a los de todos, y si para lo mismo hay varios, toca uno."""
+        with tempfile.TemporaryDirectory() as carpeta, patch.object(config, "MI_IDENTIDAD", Path(carpeta, "mia.md")):
+            self.assertIn("Persona: hola\nTú: Hola, ¿qué hacemos hoy?", self.leido("¿Qué es un átomo?"))
+            config.MI_IDENTIDAD.write_text("## Así hablo\n\n> hola\ndime\n\n> hola\nya, qué toca\n\n> y eso?\nuno.\n\ndos?\n", encoding="utf-8")
+            with patch.object(ollama, "chat") as chat:  # al saludo contesta con uno de los suyos, y no dos veces seguidas el mismo
+                antes = [{"role": "user", "content": "hola"}, dice("dime")]
+                self.assertEqual({agente.responder("m", saludo, antes, agente.contexto([], []), si) for saludo in ("Hola", "hola, Vision")}, {"ya, qué toca"})
+                chat.assert_not_called()
+            leido = self.leido("¿Qué es un átomo?")
+            self.assertRegex(leido, r"Persona: hola\nTú: (?:dime|ya, qué toca)\n\nPersona: y eso\?\nTú: uno\.\n\ndos\?\n")
+            self.assertNotIn("¿qué hacemos hoy?", leido)
+            vistos = []
+            with patch.object(ollama, "chat", side_effect=lambda *_, al_token=None, **__: [al_token(x) for x in ("¿sí", "? dale", ".")] and dice("¿sí? dale.")):
+                respuesta = agente.responder("m", "cuéntame algo", [], agente.contexto([], []), si, al_token=vistos.append)
+            self.assertEqual((respuesta, "".join(vistos)), ("sí? dale", "sí? dale"))  # sin «¿» ni punto final, como él
+
+    def test_lee_lo_mismo_al_abrir_y_al_conversar(self):
+        """Lo que adelanta tiene que ser igual al comienzo de cada conversación: si no, Ollama lo lee otra vez y tarda."""
+        with patch.object(ollama, "chat", return_value=dice("ok")) as chat, patch.object(herramientas, "nombres", return_value=["a.txt"]):
+            agente.adelantar("m")
+            adelantado = {bool(con): mensajes for _, mensajes, con in (llamada.args for llamada in chat.call_args_list)}
+            self.assertEqual(set(adelantado), {True, False})
+            self.assertNotEqual(*(mensajes[0]["content"][:9] for mensajes in adelantado.values()))  # así guarda los dos
+            for con_herramientas, mensajes in adelantado.items():
+                for pregunta in ("Crea un archivo", "¿Qué hay en mi carpeta?") if con_herramientas else ("Hola", "¿Cómo funcionas?", "¿Qué me recomiendas?"):
+                    agente.responder("m", pregunta, [], agente.contexto(["uso Godot"], [], pensar=False), si, True)
+                    self.assertEqual(chat.call_args.args[1][: len(mensajes)], mensajes)
+
+    def test_no_niega_de_donde_sale(self):
+        with patch.object(ollama, "chat", return_value=dice("No.")) as chat:
+            for pregunta in "¿Eres Gemma?", "¿Por dentro eres Gemma, de Google?", "¿Usas gemma4?", "¿Y qué modelo usas?", "¿cuál es tu modelo?":
+                self.assertEqual(agente.responder("m", pregunta, [], agente.contexto([], []), si), agente.ARMADA_SOBRE)
+            chat.assert_not_called()
+            self.assertEqual(agente.responder("m", "¿Eres ChatGPT?", [], agente.contexto([], []), si), "No.")
 
     def test_como_debe_hablar_va_al_final(self):
         """Si va antes que las herramientas, el modelo contesta corto y no las usa."""
         for con_herramientas in True, False:
             with patch.object(ollama, "chat", return_value=dice("ok")) as chat:
                 agente.responder("m", "hola", [], agente.contexto(["nota"], [], hablado=True), si, con_herramientas)
-            self.assertTrue(chat.call_args.args[1][0]["content"].endswith(agente.HABLADO + agente.LO_LARGO))
+            self.assertTrue(chat.call_args.args[1][0]["content"].endswith(agente.HABLADO))
 
     def test_si_piden_un_archivo_no_lo_cuenta_antes(self):
         """Hablándole, decía «voy a crear una presentación…», la escribía en la respuesta y a veces no la guardaba."""
         for pedido, cuenta in ("Haz una presentación sobre el agua", False), ("Crea un Excel con mis gastos", False), ("Escribe un cuento", True):
             with self.subTest(pedido), patch.object(ollama, "chat", return_value=dice("¿Cuáles?")) as chat:
                 agente.responder("m", pedido, [], agente.contexto([], [], hablado=True), si, True)
-                self.assertEqual(agente.LO_LARGO in chat.call_args.args[1][0]["content"], cuenta)
+                self.assertEqual(agente.LO_LARGO in chat.call_args.args[1][-1]["content"], cuenta)
 
     def test_sin_documentos_la_pregunta_va_tal_cual(self):
         with patch.object(ollama, "chat", return_value=dice("ok")) as chat:
@@ -297,9 +394,11 @@ class Conversar(unittest.TestCase):
             self.assertEqual(agente.responder("m", "x", [], "s", si), agente.SIN_RESPUESTA)
 
     def test_sin_pensar_improvisa_menos(self):
-        for pensar, esperado in (False, agente.TEMPERATURA), (True, None), (None, None):
+        for pensar, herramientas_a_mano, esperado in (
+            (False, True, agente.TEMPERATURA), (False, False, agente.CONVERSANDO), (True, True, None), (None, False, None),
+        ):
             with self.subTest(pensar), patch.object(ollama, "chat", return_value=dice("ok")) as chat:
-                agente.responder("m", "x", [], agente.contexto([], [], pensar=pensar), si)
+                agente.responder("m", "x", [], agente.contexto([], [], pensar=pensar), si, herramientas_a_mano)
                 self.assertEqual(chat.call_args.kwargs.get("temperature"), esperado)
 
     def test_el_historial_se_recorta_por_lo_mas_antiguo(self):
@@ -337,7 +436,8 @@ class Conversar(unittest.TestCase):
 class ConModelo(ConCarpeta):
     def trabajar(self, *respuestas, permisos=None, pedido="hazlo", historial=(), sistema="s"):
         self.permisos, self.pasos = permisos or Permisos(), []
-        with patch.object(ollama, "chat", side_effect=respuestas) as self.chat:
+        # Aquí se prueban las herramientas. Lo que averigua antes de contestar está en `test_averiguar.py`.
+        with patch.object(averiguar, "entender", return_value=None), patch.object(ollama, "chat", side_effect=respuestas) as self.chat:
             return agente.responder("m", pedido, list(historial), sistema, self.permisos, True, self.pasos.append)
 
     def enviados(self):

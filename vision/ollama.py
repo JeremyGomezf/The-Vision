@@ -14,8 +14,25 @@ _DATO = re.compile(r'(\w+):(?:<\|"\|>(.*?)<\|"\|>|([^,<]*))', re.DOTALL)
 _SE_CAYO = re.compile(r"dial tcp|connection|EOF|terminated|unexpectedly stopped", re.IGNORECASE)
 
 
+# Lo que puede decir Ollama y cómo contárselo a la persona, que no tiene por qué leer un JSON en inglés.
+_EN_CLARO = (
+    (r"model .?[\"']([^\"'\\]+).*not found", "Me falta una parte para poder pensar. Cierra mi ventana y vuelve a abrirla: te ofrezco instalarla."),
+    (r"memory|allocate", "No me alcanza la memoria de la PC para pensar. Cierra algún programa pesado e inténtalo otra vez."),
+    ("", "Se me cruzaron los cables y no pude contestar. Inténtalo otra vez."),
+)
+
+
 class ErrorModelo(Exception):
-    pass
+    """Su texto es para la persona. En `detalle` queda lo que dijo Ollama, para el programa."""
+
+    def __init__(self, texto, detalle=""):
+        super().__init__(texto)
+        self.detalle = detalle or texto
+
+
+def _error(detalle):
+    dicho, texto = next((dicho, texto) for patron, texto in _EN_CLARO if (dicho := re.search(patron, detalle, re.IGNORECASE)))
+    return ErrorModelo(texto.format(*dicho.groups()), detalle)
 
 
 def _post(ruta, datos, leer=json.load, otra_vez=True):
@@ -31,9 +48,9 @@ def _post(ruta, datos, leer=json.load, otra_vez=True):
         detalle = error.read().decode(errors="replace")
         if otra_vez and error.code == 500 and _SE_CAYO.search(detalle):
             return _post(ruta, datos, leer, otra_vez=False)
-        raise ErrorModelo(f"Ollama respondió {error.code}: {detalle}") from error
+        raise _error(f"Ollama respondió {error.code}: {detalle}") from error
     except OSError as error:
-        raise ErrorModelo(f"No pude conectar con Ollama. ¿Está abierto? ({error})") from error
+        raise ErrorModelo("No pude conectar con Ollama. ¿Está abierto?", str(error)) from error
 
 
 def _rescatar(mensaje):
@@ -54,7 +71,7 @@ def _leer_stream(respuesta, al_token):
     for linea in respuesta:
         parte = json.loads(linea)
         if "error" in parte:
-            raise ErrorModelo(f"Ollama respondió: {parte['error']}")
+            raise _error(f"Ollama respondió: {parte['error']}")
         nuevo = parte.get("message", {})
         if nuevo.get("content"):
             mensaje["content"] += nuevo["content"]
@@ -67,27 +84,35 @@ def _leer_stream(respuesta, al_token):
     return mensaje
 
 
-def chat(modelo, mensajes, herramientas=None, al_token=None, pensar=None, **opciones):
-    """Devuelve el mensaje del modelo. `al_token` recibe la respuesta por pedazos, con las fórmulas en símbolos normales."""
+def chat(modelo, mensajes, herramientas=None, al_token=None, pensar=None, logprobs=False, **opciones):
+    """Devuelve el mensaje del modelo. `al_token` recibe la respuesta por pedazos, con las fórmulas en símbolos normales.
+
+    Con `logprobs` el mensaje trae además qué tan seguro estaba de cada palabra: [{"token", "logprob"}].
+    """
     datos = {
         "model": modelo,
         "messages": mensajes,
         "stream": al_token is not None,
+        "keep_alive": config.MANTENER,  # con los 5 minutos de fábrica, volver a cargarlo tardaba de 10 a 40 segundos
         # Sin un tope, un modelo que se queda repitiendo lo mismo no termina nunca.
-        "options": {"num_ctx": config.CONTEXTO, "num_predict": config.CONTEXTO // 2, **opciones},
+        "options": {**config.CARGA, "num_predict": config.CONTEXTO // 2, **opciones},
     }
     if herramientas:
         datos["tools"] = herramientas
     if pensar is not None:  # sin esto, cada modelo decide si piensa antes de contestar
         datos["think"] = pensar
+    if logprobs:
+        datos["logprobs"] = True
     if al_token:
         en_vivo = formulas.EnVivo(al_token)
         mensaje = _post("/api/chat", datos, lambda respuesta: _leer_stream(respuesta, en_vivo))
         en_vivo.terminar()
         return _rescatar(mensaje)
-    return _rescatar(_post("/api/chat", datos)["message"])
+    respuesta = _post("/api/chat", datos)
+    mensaje = _rescatar(respuesta["message"])
+    return {**mensaje, "logprobs": respuesta.get("logprobs") or []} if logprobs else mensaje
 
 
 def embeddings(textos):
-    datos = {"model": config.MODELOS["embeddings"], "input": textos}
+    datos = {"model": config.MODELOS["embeddings"], "input": textos, "keep_alive": config.MANTENER}
     return _post("/api/embed", datos)["embeddings"]

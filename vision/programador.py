@@ -185,7 +185,7 @@ def _hasta_que_funcione(archivo, codigo, base, ejemplos, aprobar, avisar):
         avisar(f"\nintento {intento} de {INTENTOS}: no funcionó")
         if intento == INTENTOS:
             break
-        avisar(f"\ncorrigiendo con {config.MODELOS['codigo']}")
+        avisar("\ncorrigiendo")
         nuevo = _programar(f"{base}\n\nCódigo actual:\n{codigo}\n\nAl probarlo falló:\n{error}\n\nCorrígelo.")
         if nuevo == codigo:
             motivo = "Me detuve: el modelo repitió el mismo código sin corregir el error."
@@ -214,7 +214,7 @@ def _creible(ejemplo, base, filas):
 
 def _pedir_ejemplos(base, filas, aprobar, avisar):
     """La persona decide si los ejemplos son correctos: el modelo puede equivocarse en una cuenta."""
-    avisar(f"proponiendo ejemplos con {config.MODELOS['general']}")
+    avisar("proponiendo ejemplos")
     propuestos = leer_ejemplos(_preguntar("general", PROPONER_EJEMPLOS, base))
     ejemplos = [e for propuesto in propuestos if (e := _creible(propuesto, base, filas))]
     if ejemplos and aprobar(
@@ -259,7 +259,7 @@ def _crear(archivo, pedido, aprobar, avisar):
 
     filas = {linea.strip() for _, comienzo in muestras for linea in comienzo.splitlines()} - {""}
     pedido += "".join(f"\n\n{n} ya existe y empieza así. {agente.como_informacion(c, pedido)}" for n, c in muestras)
-    avisar(f"1/3 planificando con {config.MODELOS['general']}")
+    avisar("1/3 planificando")
     plan = _preguntar("general", "Haz un plan corto, en pasos, para programar lo pedido.", pedido)
     base = f"Pedido: {pedido}\n\nPlan:\n{plan}"
     ejemplos = []
@@ -270,11 +270,11 @@ def _crear(archivo, pedido, aprobar, avisar):
     if ejemplos:
         base += "\n\nTiene que cumplir estos ejemplos:\n" + "\n".join(f"- {e}" for e in ejemplos)
 
-    avisar(f"2/3 programando con {config.MODELOS['codigo']}")
+    avisar("2/3 programando")
     codigo = _programar(base)
 
     for ronda in range(1, RONDAS + 1):
-        avisar(f"3/3 revisando con {config.MODELOS['revisor']} (ronda {ronda})")
+        avisar(f"3/3 revisando (ronda {ronda})")
         critica = _preguntar(
             "revisor",
             "Revisa el código contra el pedido. Si no hay errores responde solo APROBADO. Si hay, lístalos.",

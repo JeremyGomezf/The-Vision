@@ -1,41 +1,54 @@
+/* Los colores del Vision clásico de los cómics, medidos en la portada de su debut (Avengers 57) y en un dibujo con su traje de siempre.
+   El verde del traje es lo que se toca; el rojo de la cara, él y lo que hace falta para hablarle; el amarillo de la capa, lo que está
+   encendido o te espera. El rosado es solo de su holograma: el núcleo.
+   Letra, esquinas, espacios y tamaños siguen la guía de diseño de Windows 11 (Fluent); los contrastes, la WCAG 2.2. */
+
 :root {
   color-scheme: dark;
-  --fondo: #0a0e0c;
-  --panel: #141b17;
-  --alto: #1d2722;
-  --linea: #2a362f;
-  --texto: #ece7da;
-  --tenue: #9dafa4;
-  --oro: #f0ad38;
-  --claro: #ffdf9e;
-  --carmesi: #f07a66;
-  --verde: #7cc79a;
-  --sobre-oro: #1b1303;
-  --titulos: Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif;
-  --cuerpo: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --fondo: #0b1206;
+  --panel: #16250b;
+  --alto: #244010;
+  --traje: #2f5c08; /* los botones */
+  --linea: #365a18; /* separa; el borde de lo que se toca es más claro, para que se distinga */
+  --borde: #6b9c36;
+  --verde: #3f7a10;
+  --verde-claro: #a5d95a; /* lo que ya se hizo */
+  --rojo: #d3252d;
+  --rojo-claro: #f2343b;
+  --rojo-hondo: #a01810;
+  --amarillo: #f7b405;
+  --texto: #fffaf0;
+  --tenue: #bfc9ad;
+  --aviso: #ffe9a6; /* lo que espera tu decisión va en claro, para que no se pase por alto */
+  --sobre-aviso: #1c1602;
+  --holograma: #ff3d8b;
+  --titulos: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Segoe UI", system-ui, sans-serif;
+  --cuerpo: "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif;
   --codigo: "Cascadia Code", Consolas, ui-monospace, monospace;
   --suave: cubic-bezier(.2, .8, .2, 1);
-  --resplandor: var(--oro);
+  --esquina: 4px; /* lo que se toca */
+  --esquina-caja: 8px; /* lo que contiene */
 }
 
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
-html { container-type: inline-size; } /* con @container, los rem siguen el tamaño de letra que elija la persona */
+html {
+  container: ventana / inline-size; /* con @container, los rem siguen el tamaño de letra que elija la persona */
+  touch-action: pan-x pan-y; /* con los dedos se desliza, pero no se acerca */
+}
+::selection { background: var(--amarillo); color: var(--sobre-aviso); }
 
 body {
   display: grid;
-  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  grid-template: auto minmax(0, 1fr) auto auto auto / minmax(0, 1fr);
   height: 100dvh;
   overflow: hidden;
-  background: radial-gradient(75rem 42rem at 50% -8rem, #14231c, transparent) var(--fondo);
+  background: var(--fondo);
   color: var(--texto);
-  font: 1rem/1.6 var(--cuerpo);
+  font: 1rem/1.5 var(--cuerpo);
 }
 
-body[data-estado="permiso"] { --resplandor: var(--carmesi); }
-body[data-estado="escuchando"] { --resplandor: var(--claro); }
-body[data-estado="dormido"] { --resplandor: var(--tenue); }
-body[data-estado="soltar"]::after { content: ""; position: fixed; inset: .5rem; border: 2px dashed var(--oro); border-radius: 1.2rem; pointer-events: none; }
+body[data-estado="soltar"]::after { content: ""; position: fixed; inset: .5rem; border: 2px dashed var(--amarillo); border-radius: var(--esquina-caja); pointer-events: none; }
 
 button, select {
   border: 0;
@@ -45,7 +58,8 @@ button, select {
 }
 
 button { cursor: pointer; }
-:focus-visible { outline: 2px solid var(--oro); outline-offset: 2px; }
+.lleno { fill: currentColor; }
+:focus-visible { outline: 2px solid var(--amarillo); outline-offset: 2px; }
 
 svg {
   width: 1.35em;
@@ -53,104 +67,133 @@ svg {
   flex: none;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.7;
+  stroke-width: 1.6;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
+/* --- Los botones */
+
+:is(.rotulo, .teclas button, .bandeja button, .ideas button, .botones button, .decision button) {
+  min-height: 2.5rem;
+  padding: .5rem .75rem;
+  border: 1px solid var(--borde);
+  border-radius: var(--esquina);
+  background: var(--traje);
+  color: var(--texto);
+  font: .9375rem/1.25rem var(--titulos);
+  transition: border-color .15s, background .15s, color .15s;
+}
+
+:is(.rotulo, .teclas button, .bandeja button, .ideas button, .botones button, .decision button):hover { border-color: var(--amarillo); background: #3b6504; }
+:is(.rotulo, .teclas button, .bandeja button, .ideas button, .botones button, .decision button):active { background: var(--alto); }
+
 /* --- Arriba */
 
-header { display: flex; align-items: center; gap: .25rem; padding: .6rem .8rem .6rem 1.1rem; }
-h1 { flex: 1; font: 600 1.05rem/1 var(--titulos); white-space: nowrap; }
+header { display: flex; align-items: center; gap: .25rem; padding: .25rem .5rem .25rem 1rem; border-bottom: 2px solid var(--amarillo); background: var(--rojo-hondo); }
+h1 { flex: 1; color: var(--amarillo); font: 600 1.25rem/1.75rem var(--titulos); white-space: nowrap; }
 
-header button, #pensar, #adjuntar, #pantalla {
+header button {
   display: flex;
   align-items: center;
-  gap: .4rem;
-  min-height: 2.25rem;
-  padding: 0 .65rem;
-  border-radius: 99px;
-  color: var(--tenue);
-  font-size: .87rem;
+  justify-content: center;
+  gap: .5rem;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  padding: 0 .5rem;
+  border-radius: var(--esquina);
+  font: .875rem/1.25rem var(--titulos);
   white-space: nowrap;
   transition: background .15s, color .15s;
 }
 
-:is(header button, #pensar, #adjuntar, #pantalla):hover { background: var(--alto); color: var(--texto); }
-:is(header button, #pensar)[aria-pressed="true"] { color: var(--oro); }
-#libres[aria-pressed="true"] { background: #f0ad381f; }
-#voz[aria-pressed="false"] .ondas { visibility: hidden; }
+header button:hover { background: var(--rojo); }
 body:not(.con-charla) :is(#nueva, #charla) { display: none; }
 
-/* --- El orbe */
+/* --- El núcleo, con lo que se le puede pedir alrededor */
 
 main { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 
 .escena {
+  position: relative;
   display: grid;
-  grid-template: minmax(6rem, min(72vw, 27rem)) / minmax(0, 1fr); /* el orbe cede si falta lugar */
-  align-content: safe center;
-  justify-items: center;
-  padding: 0 1rem 1rem;
-  overflow: hidden auto;
-  scrollbar-width: none;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  min-height: 0;
+  padding-top: .75rem;
   text-align: center;
 }
 
-#orbe {
+#lamina { position: relative; container: lamina / size; }
+
+#nucleo {
   --nivel: 0;
-  position: relative;
-  height: 100%;
+  --lado: min(98cqw, 100cqh - 2.75rem);
+  position: absolute;
+  top: .3rem;
+  left: calc(50% - var(--lado) / 2);
+  width: var(--lado);
   aspect-ratio: 1;
   border-radius: 50%;
   touch-action: none;
-  view-transition-name: orbe;
 }
 
-#orbe::before {
+#nucleo::before {
   content: "";
   position: absolute;
-  inset: 2%;
+  inset: 6%;
   border-radius: 50%;
-  background: radial-gradient(closest-side, var(--resplandor), transparent);
-  opacity: calc(.12 + var(--nivel) * .35);
-  transform: scale(calc(1 + var(--nivel) * .2));
-  transition: background .4s;
+  background: radial-gradient(closest-side, var(--holograma), transparent);
+  opacity: calc(.07 + var(--nivel) * .12);
 }
 
-/* Más grande que el botón, para que las motas que flotan alrededor no se corten. */
-#orbe canvas { position: absolute; inset: -20%; width: 140%; height: 140%; pointer-events: none; }
+#nucleo canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
-#estado { margin-top: .2rem; font: 600 1.5rem/1.25 var(--titulos); text-wrap: balance; }
-#pista { min-height: 1.6em; color: var(--tenue); font-size: .92rem; text-wrap: balance; }
+#lamina > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#lamina path { stroke: var(--amarillo); stroke-width: 1; stroke-opacity: .55; transition: stroke-opacity .2s; }
+#lamina path:is(.señalado, .elegido) { stroke-opacity: 1; }
 
-.ideas { display: flex; flex-wrap: wrap; gap: .5rem; }
+.rotulo { position: absolute; padding: .5rem 1rem; text-align: left; }
+.rotulo b { display: block; font-size: 1rem; font-weight: 600; }
+.rotulo span { display: none; color: #d9e6c3; font: .8125rem/1.125rem var(--cuerpo); }
+.rotulo[aria-pressed="true"] { border-color: var(--amarillo); background: var(--amarillo); color: var(--sobre-aviso); }
+.rotulo[aria-pressed="true"] span { color: inherit; }
+.rotulo[data-grupo="crear"] { top: 0; left: 1rem; }
+.rotulo[data-grupo="cuentas"] { top: 0; right: 1rem; }
+.rotulo[data-grupo="palabras"] { bottom: 0; left: 1rem; }
+.rotulo[data-grupo="pc"] { bottom: 0; left: 50%; translate: -50% 0; }
+.rotulo[data-grupo="ver"] { bottom: 0; right: 1rem; }
 
-#ideas {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-  gap: .5rem;
-  width: min(100%, 34rem);
-  margin-top: 1rem;
+/* Primero se arma el núcleo; después aparece lo que lo rodea. */
+#lamina > :is(.rotulo, svg) { transition: opacity .7s 1.1s, visibility 0s 1.1s, border-color .15s, background .15s, color .15s; }
+body[data-estado="dormido"] #lamina > :is(.rotulo, svg) { opacity: 0; visibility: hidden; }
+
+@container lamina (height < 13rem) {
+  #nucleo { --lado: min(98cqw, 100cqh); top: 0; }
+  .rotulo, #lamina > svg { display: none; }
 }
 
-:is(#ideas, .ideas) button {
-  padding: .6rem .85rem;
-  border: 1px solid var(--linea);
-  border-radius: .9rem;
-  background: #141b1799;
-  font-size: .9rem;
-  line-height: 1.35;
-  text-align: left;
-  transition: border-color .15s, background .15s;
+@container lamina (aspect-ratio > 5 / 4) and (width >= 26rem) and (height >= 13rem) { /* a lo ancho, los rótulos van a los lados */
+  #nucleo { --lado: min(100cqh, 62cqw); top: calc(50% - var(--lado) / 2); }
+  .rotulo[data-grupo] { --lejos: calc(50% + min(50cqh, 31cqw) + 1.25rem); inset: auto; width: min(13rem, 100% - var(--lejos) - 1rem); translate: none; }
+  .rotulo[data-grupo="crear"] { right: var(--lejos); top: 9%; }
+  .rotulo[data-grupo="palabras"] { right: var(--lejos); top: 45%; }
+  .rotulo[data-grupo="pc"] { right: var(--lejos); bottom: 7%; }
+  .rotulo[data-grupo="cuentas"] { left: var(--lejos); top: 20%; }
+  .rotulo[data-grupo="ver"] { left: var(--lejos); bottom: 18%; }
 }
 
-:is(#ideas, .ideas) button:hover { border-color: var(--oro); background: var(--alto); }
-#agenda { grid-column: 1 / -1; margin-bottom: .3rem; color: var(--claro); text-wrap: balance; }
+@container lamina (aspect-ratio > 5 / 4) and (width >= 44rem) and (height >= 19rem) {
+  .rotulo { padding: .625rem 1rem .75rem; }
+  .rotulo span { display: block; }
+}
+
+.dice { display: grid; justify-items: center; padding: .75rem 1rem 0; }
+#estado { font: 600 1.75rem/2.25rem var(--titulos); text-wrap: balance; }
+#pista { min-height: 1.25rem; color: var(--tenue); font-size: .875rem; line-height: 1.25rem; text-wrap: balance; }
+#agenda { margin-top: .5rem; color: var(--amarillo); font-size: .875rem; line-height: 1.25rem; text-wrap: balance; }
 #agenda:empty { display: none; }
-#seguir { grid-column: 1 / -1; color: var(--oro); text-align: center !important; }
 
-/* --- El orbe flotante: una ventanita que queda encima de las demás */
+/* --- En pequeño: una ventanita que queda encima de las demás */
 
 .flotante {
   grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr);
@@ -159,17 +202,17 @@ main { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax
   text-align: center;
 }
 
-.flotante #orbe { max-width: 100%; }
-.flotante #estado { font-size: 1rem; }
-.flotante #pista { min-height: 0; max-height: 3.2em; overflow: hidden; font-size: .8rem; }
+.flotante #nucleo { position: relative; inset: auto; align-self: center; width: min(100cqw - 1.6rem, 100dvh - 5rem); }
+.flotante #estado { font-size: 1.125rem; line-height: 1.5rem; }
+.flotante #pista { min-height: 0; max-height: 3rem; overflow: hidden; font-size: .75rem; line-height: 1rem; }
 
-/* --- La conversación */
+/* --- La conversación: cuelga de un nervio que sale del núcleo */
 
 #charla {
+  --nervio: 1.2rem; /* cuánto queda a la izquierda del texto */
   display: flex;
   flex-direction: column;
-  gap: .85rem;
-  padding: .8rem 1.1rem 1.2rem;
+  padding: 0 1.1rem 1.4rem;
   overflow-y: auto;
   overflow-wrap: anywhere;
   scrollbar-color: var(--linea) transparent;
@@ -177,79 +220,90 @@ main { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax
 }
 
 .con-charla #charla { mask: linear-gradient(transparent, #000 1rem, #000 calc(100% - 1rem), transparent); }
-#charla > * { flex: none; animation: aparecer .25s var(--suave); }
+#charla > * { position: relative; flex: none; margin: 1.05rem 0 0 1.7rem; animation: aparecer .3s var(--suave); }
 @keyframes aparecer { from { opacity: 0; transform: translateY(.4rem); } }
 
-.mio {
-  align-self: flex-end;
-  max-width: 85%;
-  padding: .55rem .95rem;
-  border-radius: 1.2rem 1.2rem .35rem 1.2rem;
+#charla > *::after { content: ""; position: absolute; top: -1.05rem; bottom: 0; left: calc(-1 * var(--nervio)); width: 1px; background: var(--rojo); }
+#charla > .tarjeta::after { top: calc(-1.05rem - 1px); left: calc(-1 * var(--nervio) - 1px); } /* tiene borde, y desde ahí se mide */
+#charla > :last-child::after { background: linear-gradient(var(--rojo), transparent); }
+
+#charla > :is(.suyo, .paso, .error, .corte, .tarjeta)::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: .5rem;
+  left: calc(-1 * var(--nervio) - .28rem);
+  width: .6rem;
+  height: .6rem;
+  border: 1.5px solid var(--rojo-claro);
+  border-radius: 50%;
+  background: var(--fondo);
+}
+
+.mio { display: flex; white-space: pre-wrap; }
+.mio::before { content: ""; flex: 1; min-width: 1.4rem; height: 1px; margin: 1.25rem 0 0 calc(-1 * var(--nervio)); background: var(--rojo); } /* tu mensaje entra al nervio */
+
+.mio > div {
+  max-width: 88%;
+  padding: .5rem .75rem;
+  border-radius: var(--esquina-caja);
   background: var(--alto);
-  white-space: pre-wrap;
 }
 
 .vistas { display: flex; flex-wrap: wrap; gap: .5rem; margin: .3rem 0 .5rem; }
-.vistas img { max-width: 100%; max-height: 13rem; border-radius: .7rem; }
+.vistas img { max-width: 100%; max-height: 13rem; border-radius: .4rem; }
 .vistas img:not(:only-child) { width: 6rem; height: 6rem; object-fit: cover; } /* varias, en fila */
 .documento { display: flex; align-items: center; gap: .6rem; }
-.documento::before { content: ""; flex: none; width: 1.1rem; height: 1.35rem; border: 1.7px solid var(--oro); border-radius: .2rem .55rem .2rem .2rem; background: linear-gradient(var(--oro), var(--oro)) center / .5rem 1.7px no-repeat; }
+.documento::before { content: ""; flex: none; width: 1.1rem; height: 1.35rem; border: 1.6px solid var(--amarillo); border-radius: 0 .4rem 0 0; background: linear-gradient(var(--amarillo), var(--amarillo)) center / .5rem 1.6px no-repeat; }
 
-.suyo { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; max-width: 70ch; }
-.suyo :is(h3, h4, h5) { margin-top: .2rem; font: 600 1.25rem/1.3 var(--titulos); }
-.suyo h4 { font-size: 1.1rem; }
+.suyo { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; max-width: 62ch; }
+.suyo :is(h3, h4, h5) { margin-top: .25rem; font: 600 1.25rem/1.75rem var(--titulos); }
+.suyo h4 { font-size: 1.125rem; line-height: 1.5rem; }
 .suyo h5 { font-size: 1rem; }
 .suyo :is(ul, ol) { display: grid; gap: .3rem; padding-left: 1.35rem; }
 .suyo li > :is(ul, ol) { margin-top: .3rem; }
-.suyo li::marker { color: var(--oro); }
-.suyo blockquote { display: grid; gap: .3rem; padding-left: .9rem; border-left: 3px solid var(--linea); color: var(--tenue); }
+.suyo li::marker { color: var(--rojo-claro); }
+.suyo blockquote { display: grid; gap: .3rem; padding-left: .9rem; border-left: 1px solid var(--rojo-claro); color: var(--tenue); }
 .suyo hr { width: 100%; border: 0; border-top: 1px solid var(--linea); }
 
 code, pre { font-family: var(--codigo); font-size: .87em; font-variant-ligatures: none; } /* que «<=» no parezca otro signo */
-:not(pre) > code { padding: .1em .35em; border-radius: .3em; background: var(--alto); }
+:not(pre) > code { padding: .1em .35em; border-radius: var(--esquina); background: var(--alto); }
 pre { overflow: auto; line-height: 1.55; overflow-wrap: normal; scrollbar-color: var(--linea) transparent; scrollbar-width: thin; }
 
-.codigo { overflow: hidden; border: 1px solid var(--linea); border-radius: .8rem; background: var(--panel); }
+.codigo { border: 1px solid var(--linea); border-radius: var(--esquina-caja); background: var(--panel); overflow: hidden; }
 .codigo > div { display: flex; justify-content: space-between; padding: .3rem .4rem 0 .9rem; color: var(--tenue); font-size: .8rem; }
 .codigo pre { padding: .4rem .9rem .8rem; }
-.codigo button { padding: 0 .55rem; border-radius: .4rem; }
-.codigo button:hover { background: var(--alto); color: var(--texto); }
-.codigo .hecho { color: var(--verde); }
+.codigo button { padding: 0 .55rem; }
+.codigo button:hover { color: var(--amarillo); }
+.codigo .hecho { color: var(--verde-claro); }
 .comentario { color: var(--tenue); }
-.cadena { color: #a9d8a0; }
-.numero { color: #f3a78f; }
-.palabra { color: var(--oro); }
+.cadena { color: var(--verde-claro); }
+.numero { color: #ff9b85; }
+.palabra { color: var(--amarillo); }
 
 .tabla { overflow-x: auto; scrollbar-color: var(--linea) transparent; scrollbar-width: thin; }
 table { border-collapse: collapse; font-size: .94em; }
 :is(th, td) { padding: .4rem .9rem .4rem 0; border-bottom: 1px solid var(--linea); text-align: left; vertical-align: top; overflow-wrap: normal; }
 th { font-family: var(--titulos); font-weight: 600; }
 
-.acciones { display: flex; gap: .15rem; margin: -.55rem 0 -.5rem -.4rem; color: var(--tenue); opacity: 0; transition: opacity .15s; }
-:is(.acciones:hover, .acciones:focus-within, .suyo:hover + .acciones, .acciones:last-child, .acciones:has(+ .ideas)) { opacity: 1; }
-.acciones button { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: .5rem; font-size: .8rem; }
-.acciones button:hover { background: var(--alto); color: var(--texto); }
-.acciones .hecho { color: var(--verde) !important; }
+#charla > .acciones { display: flex; gap: .1rem; margin: 0 0 -.5rem 1.7rem; padding-top: .1rem; color: var(--tenue); }
+.acciones button { display: grid; place-items: center; width: 2rem; height: 2rem; margin-left: -.45rem; font-size: .8rem; opacity: 0; transition: opacity .15s, color .15s; }
+.acciones button + button { margin-left: 0; }
+:is(.acciones:hover, .acciones:focus-within, .suyo:hover + .acciones, .suyo:hover + .fuentes + .acciones, .fuentes:hover + .acciones, .acciones:last-child, .acciones:has(+ .ideas)) button { opacity: 1; }
+.acciones button:hover { color: var(--amarillo); }
+.acciones .hecho { color: var(--verde-claro) !important; }
 
-.paso { display: flex; gap: .55rem; margin-bottom: -.4rem; color: var(--tenue); font-size: .9rem; line-height: 1.45; }
-.paso::before { content: "✓"; flex: none; width: 1rem; color: var(--verde); text-align: center; }
+/* Cada paso es un impulso que recorrió el nervio. */
+.paso { color: var(--tenue); font-size: .9rem; line-height: 1.45; }
+#charla > .paso + .paso { margin-top: .35rem; }
+#charla > .paso::before { top: .4rem; border-color: transparent; background: var(--verde-claro) content-box; }
+#charla > .paso.actual::before { border-color: var(--amarillo); background: var(--fondo); animation: latir 1s ease-in-out infinite; }
+@keyframes latir { 50% { background: var(--amarillo); box-shadow: 0 0 .7rem var(--amarillo); } }
 
-.paso.actual::before {
-  content: "";
-  width: .8rem;
-  height: .8rem;
-  margin: .22rem .1rem 0;
-  border: 2px solid var(--linea);
-  border-top-color: var(--oro);
-  border-radius: 50%;
-  animation: girar .9s linear infinite;
-}
-
-@keyframes girar { to { rotate: 1turn; } }
-
-.corte { display: flex; align-items: center; gap: .8rem; color: var(--tenue); font-size: .85rem; }
-.corte::before, .corte::after { content: ""; flex: 1; border-top: 1px solid var(--linea); }
-.error { padding: .6rem .9rem; border: 1px solid var(--carmesi); border-radius: .8rem; }
+.corte { color: var(--tenue); font-size: .85rem; }
+#charla > .corte::before { border-color: var(--tenue); }
+.error { font-weight: 600; }
+#charla > .error::before { border-radius: 0; background: var(--rojo-claro); rotate: 45deg; }
 
 #bajar {
   position: absolute;
@@ -257,51 +311,67 @@ th { font-family: var(--titulos); font-weight: 600; }
   bottom: .8rem;
   display: grid;
   place-items: center;
-  width: 2.4rem;
-  height: 2.4rem;
+  width: 2.5rem;
+  height: 2.5rem;
   border: 1px solid var(--linea);
   border-radius: 50%;
   background: var(--alto);
 }
 
-#bajar:hover { border-color: var(--oro); }
+#bajar:hover { border-color: var(--amarillo); }
+
+/* De dónde lo sacó: a la vista, pero sin competir con la respuesta. */
+#charla > .fuentes { display: flex; flex-wrap: wrap; gap: 0 .9rem; margin: .35rem 0 0 1.7rem; color: var(--tenue); font-size: .85rem; line-height: 1.5rem; }
+.fuentes a { max-width: 100%; overflow: hidden; color: inherit; text-overflow: ellipsis; text-underline-offset: .2em; white-space: nowrap; }
+.fuentes a:hover { color: var(--amarillo); }
+
+.ideas { display: flex; flex-wrap: wrap; gap: .5rem; }
+.ideas button { text-align: left; }
 
 /* --- Tarjetas: permisos y descarga */
 
 .tarjeta {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: .7rem;
-  padding: 1rem 1.1rem 1.1rem;
+  gap: .75rem;
+  padding: 1rem;
   border: 1px solid var(--linea);
-  border-radius: 1rem;
+  border-radius: var(--esquina-caja);
   background: var(--panel);
   outline: 0;
 }
 
-.permiso { border-color: var(--carmesi); }
-h2 { font: 600 1.15rem/1.3 var(--titulos); }
+h2 { font: 600 1.25rem/1.75rem var(--titulos); }
 .avance { color: var(--tenue); font-size: .92rem; font-variant-numeric: tabular-nums; }
-progress { width: 100%; height: .4rem; accent-color: var(--oro); }
+progress { appearance: none; width: 100%; height: .25rem; border: 0; }
+::-webkit-progress-bar { border-radius: 2px; background: var(--linea); }
+::-webkit-progress-value { border-radius: 2px; background: var(--amarillo); transition: width .3s var(--suave); }
 .detalle { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; font-size: .93rem; }
 .detalle:empty { display: none; }
-.detalle pre { max-height: 38dvh; padding: .7rem .8rem; border-radius: .6rem; background: var(--fondo); }
+.detalle pre { max-height: 38dvh; padding: .75rem; border-radius: var(--esquina); background: var(--fondo); color: var(--texto); }
 .detalle pre > span { display: block; min-width: max-content; }
 .detalle .corrido { font-family: inherit; font-size: 1em; } /* es para leer, no es un programa */
 .detalle .corrido > span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.entra { color: var(--verde); }
-.sale { color: var(--carmesi); }
-.ojo { color: var(--carmesi); font-weight: 600; }
-.botones { display: flex; flex-wrap: wrap; gap: .6rem; }
-.botones button { min-height: 2.6rem; padding: 0 1.3rem; border: 1px solid var(--linea); border-radius: .7rem; }
-.botones .si { border-color: var(--oro); background: var(--oro); color: var(--sobre-oro); font-weight: 600; }
-.botones .si:hover { background: var(--claro); }
-.botones .no:hover { border-color: var(--tenue); background: var(--alto); }
-.permiso.resuelta { border-color: var(--linea); }
+.entra { color: var(--verde-claro); }
+.sale { color: #ff9b85; }
+.ojo { font-weight: 600; }
+.botones { display: flex; flex-wrap: wrap; gap: .5rem; }
+.botones button { flex: 1 1 auto; } /* llenan la fila, como en los diálogos de Windows */
+.botones .si { border-color: var(--amarillo); background: var(--amarillo); color: var(--sobre-aviso); font-weight: 600; }
+.botones .si:hover { background: #ffcf4a; }
+
+.permiso:not(.resuelta) { border-color: var(--aviso); background: var(--aviso); color: var(--sobre-aviso); box-shadow: 0 0 3rem #f7b40533; }
+#charla > .permiso::before { top: 1.2rem; border-color: var(--amarillo); border-radius: 0; background: var(--amarillo); rotate: 45deg; }
+#charla > .permiso.resuelta::before { background: var(--fondo); border-color: var(--rojo-claro); border-radius: 50%; }
+.permiso:not(.resuelta) .botones button { border-color: #806a1c; background: none; color: var(--sobre-aviso); }
+.permiso:not(.resuelta) .botones button:hover { background: #f9d873; }
+.permiso:not(.resuelta) .botones .si { border-color: var(--verde); background: var(--verde); color: #fff; }
+.permiso:not(.resuelta) .botones .si:hover { background: #356a0b; }
+.permiso:not(.resuelta) :focus-visible { outline-color: var(--sobre-aviso); }
+.permiso.resuelta { background: none; }
+.permiso.resuelta .ojo { color: var(--amarillo); }
 .permiso.resuelta :is(pre, .hoja) { max-height: 7rem; }
 .decision { display: flex; align-items: center; gap: .9rem; color: var(--tenue); font-size: .9rem; }
-.decision button { padding: .3rem .8rem; border: 1px solid var(--linea); border-radius: .6rem; color: var(--oro); }
-.decision button:hover { border-color: var(--oro); background: var(--alto); }
 
 /* Un documento, como va a quedar en papel. */
 
@@ -309,133 +379,174 @@ progress { width: 100%; height: .4rem; accent-color: var(--oro); }
   grid-auto-rows: max-content; /* si no, las tablas y el código se encogen hasta desaparecer */
   max-width: none;
   max-height: 42dvh;
-  padding: 1.1rem 1.2rem;
-  border-radius: .4rem;
-  background: #f4f0e6;
-  color: #262a24;
+  padding: 1rem;
+  border-radius: var(--esquina);
+  background: #fff;
+  color: #1f1f1f;
   overflow: auto;
-  scrollbar-color: #bdb6a2 transparent;
+  scrollbar-color: #b9b9b3 transparent;
   scrollbar-width: thin;
 }
 
-.hoja :is(h3, h4, h5) { color: #1f3864; }
+.hoja :is(h3, h4, h5) { color: #1f3864; } /* el azul con que Word pone los títulos */
 .hoja li::marker { color: inherit; }
-.hoja blockquote { color: #5b6157; }
-.hoja :not(pre) > code { background: #e3ddcd; }
-.hoja :is(hr, th, td, blockquote) { border-color: #cfc8b5; }
+.hoja blockquote { color: #595959; }
+.hoja :not(pre) > code { background: #efefec; }
+.hoja :is(hr, th, td, blockquote) { border-color: #d2d2cd; }
 
 /* --- Ajustes */
 
 dialog {
   width: min(26rem, calc(100vw - 2rem));
   margin: auto;
-  padding: 1.3rem;
+  padding: 1.5rem;
   border: 1px solid var(--linea);
-  border-radius: 1.1rem;
+  border-radius: var(--esquina-caja);
   background: var(--panel);
   color: inherit;
 }
 
 dialog[open] { display: grid; gap: 1rem; animation: aparecer .2s var(--suave); }
-dialog::backdrop { background: #000a; backdrop-filter: blur(3px); }
+dialog::backdrop { background: #0b1206c0; backdrop-filter: blur(4px); }
 dialog label { display: grid; grid-template-columns: 1fr 11rem; align-items: center; gap: 1rem; }
-dialog input { width: 100%; accent-color: var(--oro); }
-dialog select { padding: .45rem .6rem; border: 1px solid var(--linea); border-radius: .6rem; background: var(--fondo); }
+dialog input { width: 100%; accent-color: var(--amarillo); }
+dialog select, .de-quien input { min-height: 2.5rem; padding: 0 .5rem; border: 1px solid var(--borde); border-radius: var(--esquina); background: var(--fondo); }
 dialog p { color: var(--tenue); font-size: .9rem; }
-dialog .botones { justify-content: space-between; }
 
-/* --- Escribir */
+/* --- Lo que haces tú. La línea de arriba es el nervio por donde entra tu voz y sale la suya */
 
-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: .3rem;
-  width: min(100% - 1.6rem, 60rem);
-  margin: 0 auto .8rem;
-  padding: .35rem;
-  border: 1px solid var(--linea);
-  border-radius: 1.6rem;
-  background: var(--panel);
-  transition: border-color .15s;
-}
+#linea { width: 100%; height: 3rem; margin: -.5rem 0; pointer-events: none; }
+:is(.bandeja, form) { display: grid; gap: .5rem; width: min(100%, 62rem); margin: 0 auto; padding: 0 1rem .75rem; }
 
-form:focus-within { border-color: var(--oro); }
-:is(#pensar, #adjuntar, #pantalla) { min-height: 2.6rem; }
-:is(#pensar, #pantalla) { margin-left: -.3rem; } /* los tres son del mismo grupo */
-#pensar[aria-pressed="false"] span { display: none; } /* encendido se lee; apagado basta la bombilla */
-#pensar[aria-pressed="true"] { background: #f0ad381f; }
+.bandeja { grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; min-height: 6.25rem; } /* dos filas, para que el núcleo no salte */
+.en-zona .bandeja { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.en-zona #seguir { display: none; }
+#bandeja { display: contents; }
+.bandeja button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+form { grid-template-columns: minmax(0, 1fr); padding-bottom: 1rem; }
+.campo { display: flex; align-items: flex-end; gap: .5rem; }
 
 /* Las fotos que esperan la pregunta. Un clic en una la quita. */
-#fotos { display: flex; flex: 1 0 100%; gap: .6rem; padding: .5rem .6rem .15rem; }
+#fotos { display: flex; gap: .75rem; padding: .25rem 0; }
 #fotos:empty { display: none; }
 #fotos button { position: relative; padding: 0; animation: aparecer .25s var(--suave); }
-#fotos img { display: block; width: 4.5rem; height: 4.5rem; object-fit: cover; border: 1px solid var(--linea); border-radius: .8rem; }
-#fotos button::after { content: "×"; position: absolute; top: -.35rem; right: -.35rem; display: grid; place-items: center; width: 1.3rem; height: 1.3rem; border-radius: 50%; background: var(--texto); color: var(--fondo); font: 600 1rem/1 var(--cuerpo); }
-#fotos button:hover::after { background: var(--claro); }
+#fotos img { display: block; width: 4.5rem; height: 4.5rem; object-fit: cover; border: 1px solid var(--linea); border-radius: var(--esquina); }
+#fotos button::after { content: "×"; position: absolute; top: -.5rem; right: -.5rem; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--texto); color: var(--fondo); font: 600 1rem/1 var(--cuerpo); }
+#fotos button:hover::after { background: var(--amarillo); }
 
 textarea {
   flex: 1;
   min-width: 0;
+  min-height: 3rem;
   max-height: 10rem;
-  padding: .5rem .3rem;
-  border: 0;
-  outline: 0;
-  background: none;
+  padding: .6875rem .75rem;
+  border: 1px solid var(--borde);
+  border-radius: var(--esquina);
+  background: var(--panel);
   color: inherit;
   font: inherit;
+  caret-color: var(--amarillo);
   field-sizing: content; /* crece con lo que se escribe */
   resize: none;
   scrollbar-width: thin;
+  transition: box-shadow .15s;
 }
 
-textarea:focus-visible { outline: 0; } /* ya lo marca el borde del formulario */
+textarea:focus-visible { outline: 0; box-shadow: inset 0 -2px var(--amarillo); }
 textarea::placeholder { color: var(--tenue); }
 
 #hablar, #enviar {
   display: grid;
   place-items: center;
-  width: 2.6rem;
-  height: 2.6rem;
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
   border-radius: 50%;
-  background: var(--oro);
-  color: var(--sobre-oro);
+  background: var(--rojo);
+  color: #fff;
   touch-action: none;
   transition: background .15s;
 }
 
-:is(#hablar, #enviar):hover { background: var(--claro); }
-body[data-estado="escuchando"] #hablar { background: var(--claro); animation: latir 1.2s ease-in-out infinite; }
-@keyframes latir { 50% { box-shadow: 0 0 0 .5rem #ffdf9e2e; } }
+:is(#hablar, #enviar):hover { background: #b51d24; }
+body[data-estado="escuchando"] #hablar { box-shadow: 0 0 0 3px var(--fondo), 0 0 0 5px var(--amarillo); }
 .parar, #enviar.ocupada .mandar { display: none; }
 #enviar.ocupada .parar { display: inline; }
 
-/* --- Ventana angosta: el orbe y su estado en una fila, para que quede más lugar donde leer */
+/* Dos que le dan algo y, aparte, tres que se encienden. La rayita de lo encendido es la de la barra de tareas. */
+.teclas { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .5rem; }
+.teclas button { position: relative; display: grid; justify-items: center; align-content: center; gap: .125rem; min-height: 3rem; padding: .25rem 0 .375rem; border-color: var(--linea); background: var(--panel); color: var(--tenue); font-size: .75rem; line-height: 1rem; white-space: nowrap; }
+.teclas button:hover { background: var(--alto); color: var(--texto); }
+.teclas svg { width: 1.25rem; height: 1.25rem; }
+.teclas [aria-pressed]::after { content: ""; position: absolute; bottom: 0; left: calc(50% - .5rem); width: 1rem; height: 3px; border-radius: 2px; background: var(--amarillo); scale: 0 1; transition: scale .2s var(--suave); }
+.teclas [aria-pressed="true"] { border-color: var(--borde); background: var(--alto); color: var(--texto); }
+.teclas [aria-pressed="true"]::after { scale: 1; }
+#voz[aria-pressed="false"] .ondas { visibility: hidden; }
+/* La gema de los cómics: un óvalo pulido, con su borde y su reflejo. Encendida, suelta el destello. */
+#pensar .rayos { visibility: hidden; }
+#pensar .brillo { stroke-width: 1.2; }
+#pensar[aria-pressed="true"] svg { fill: #fff3c4; stroke: #2a1d00; stroke-width: 1.2; scale: 1.2; filter: drop-shadow(0 0 .3rem var(--amarillo)); }
+#pensar[aria-pressed="true"] .piedra { fill: var(--amarillo); }
+#pensar[aria-pressed="true"] .brillo { fill: none; stroke: #fff; stroke-width: 1.5; }
+#pensar[aria-pressed="true"] .rayos { visibility: visible; fill: none; stroke: #ffe27a; stroke-width: 1.6; }
 
-@container (width < 60rem) {
+@container ventana (width < 24rem) {
+  .en-zona .bandeja { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .teclas button { min-height: 2.5rem; }
+  .teclas span { display: none; }
+}
+
+@container ventana (width >= 46rem) {
+  .bandeja, .en-zona .bandeja { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); min-height: 3.25rem; }
+  .teclas { grid-auto-columns: auto; justify-content: start; }
+  .teclas button { grid-auto-flow: column; align-items: center; gap: .5rem; min-height: 2.5rem; padding: 0 .75rem; font-size: .875rem; line-height: 1.25rem; }
+  #pensar { margin-left: .5rem; }
+}
+
+/* --- Grabar tu voz: arriba te escucha y abajo está lo que lees */
+
+.grabando-voz :is(.rotulo, #lamina > svg, #agenda, .bandeja, #pedido, header button) { display: none; }
+.grabando-voz #nucleo { --lado: min(98cqw, 100cqh); top: 0; }
+.grabando-voz header { min-height: calc(3rem + 1px); }
+#grabacion { display: grid; gap: 1rem; width: min(100%, 44rem); margin: 0 auto; padding: .25rem 1rem 1rem; }
+.cuenta { display: flex; align-items: center; gap: .75rem; color: var(--tenue); font: .875rem/1.25rem var(--titulos); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.de-quien { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.de-quien input { flex: 1 1 12rem; font: inherit; }
+#grabacion ul { display: grid; gap: .5rem; padding-left: 1.25rem; }
+#grabacion li::marker { color: var(--rojo-claro); }
+.frase { display: grid; align-content: center; min-height: 9rem; font: 400 1.75rem/2.25rem var(--titulos); text-align: center; text-wrap: balance; animation: aparecer .3s var(--suave); }
+#grabacion:not([data-paso="inicio"]) :is(ul, .de-quien), #grabacion:not([data-paso="leer"]) .frase { display: none; }
+button:disabled { opacity: .4; pointer-events: none; }
+
+/* --- Ventana angosta: el núcleo y su estado en una fila, para que quede más lugar donde leer */
+
+.con-charla :is(.rotulo, #lamina > svg, #agenda, .bandeja) { display: none; }
+.con-charla #nucleo { --lado: 100cqmin; top: calc(50% - var(--lado) / 2); }
+
+@container ventana (width < 60rem) {
   .con-charla main { grid-template-rows: auto minmax(0, 1fr); }
-  .con-charla .escena { grid-template: clamp(5.5rem, 17dvh, 9.5rem) / auto minmax(0, 1fr); place-items: center start; gap: 1.2rem; padding: .2rem 1.4rem .6rem; text-align: left; overflow: visible; }
-  .con-charla #estado { margin: 0; font-size: 1.2rem; }
+  .con-charla .escena { grid-template: clamp(6rem, 19dvh, 9.5rem) / clamp(6rem, 19dvh, 9.5rem) minmax(0, 1fr); align-items: center; gap: .9rem; padding: .25rem 1.2rem 0 .5rem; text-align: left; }
+  .con-charla #lamina { height: 100%; }
+  .con-charla .dice { justify-items: start; padding: 0; }
+  .con-charla #estado { font-size: 1.25rem; line-height: 1.75rem; }
+  /* El nervio sale del núcleo y baja hasta la conversación. */
+  .con-charla .escena::after { content: ""; position: absolute; bottom: -1.1rem; left: 1.6rem; width: 1.3rem; height: 3.4rem; border-left: 1px solid var(--rojo); border-top-left-radius: 1.3rem 3rem; }
 }
 
-@container (width < 31rem) {
-  .con-charla :is(#nueva, #voz) span { display: none; } /* se entienden por su dibujo */
-}
+/* --- Con espacio, el núcleo a un lado y la conversación al otro */
 
-@container (width < 26rem) {
-  header button span { display: none; }
-}
-
-/* --- Con espacio, el orbe a un lado y la conversación al otro */
-
-@container (width >= 60rem) {
+@container ventana (width >= 60rem) {
   .con-charla main { grid-template: minmax(0, 1fr) / minmax(0, 2fr) minmax(0, 3fr); }
-  .con-charla .escena { grid-template-rows: minmax(6rem, min(32vw, 56dvh, 29rem)); }
-  .con-charla #charla { padding: 1.2rem 2.5rem 1.5rem 1rem; }
+  .con-charla .escena { grid-template-rows: minmax(6rem, min(36vw, 58dvh, 32rem)) auto; align-content: safe center; }
+  .con-charla #charla { padding: 0 2.5rem 1.5rem 1rem; }
+  /* El nervio sale del núcleo hacia la conversación. */
+  .con-charla #lamina::after { content: ""; position: absolute; top: 50%; right: -1.5rem; left: calc(50% + 46cqmin); height: 1px; background: linear-gradient(90deg, transparent, var(--rojo) 2rem); }
+  .con-charla main::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(40% + 1.5rem); width: 1px; background: linear-gradient(transparent, var(--rojo) 3rem calc(100% - 3rem), transparent); }
+  #charla > *::after { display: none; }
 }
-
-::view-transition-group(*) { animation-duration: .45s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before { transition: none !important; animation-duration: 1ms !important; }
+  *, *::before, *::after { transition: none !important; animation-duration: 1ms !important; }
 }

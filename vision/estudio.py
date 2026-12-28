@@ -44,7 +44,7 @@ Fechas, números, fórmulas o nombres.
 Cinco preguntas y, al final, sus respuestas."""
 CON_FUENTES = "Usa solo lo que dice ese texto. Conserva las páginas que cita, y si falta algo importante, dilo."
 DE_MEMORIA = "No hay documentos sobre esto: usa lo que sabes y avisa de lo que no sea seguro."
-AVISO_MEMORIA = "> Escrita de memoria por {modelo}, sin documentos que la respalden: compruébala antes de confiar en ella."
+AVISO_MEMORIA = "> Escrita de memoria por Vision, sin documentos que la respalden: compruébala antes de confiar en ella."
 MAX_PARTES = 60  # unas 250 páginas: más que eso conviene estudiarlo por capítulos
 MAX_FRAGMENTOS = 8  # si no nombra un documento, los que más se parecen al tema
 
@@ -147,15 +147,14 @@ def estudiar(tema, indice, aprobar, avisar=print, al_token=None):
     if documentos:
         avisar(f"estudiando {', '.join(documentos[:4])}")
     apuntes = _resumir(tema, fuentes, avisar)
-    modelo = config.MODELOS["estudio"]
     avisar("pensando la guía" if apuntes else "no tienes documentos sobre esto: la escribo de memoria")
     pedido = GUIA.format(tema=tema, fuentes=CON_FUENTES if apuntes else DE_MEMORIA)
-    guia = _preguntar(modelo, pedido, tema, apuntes, **{"al_token": al_token} if al_token else {})
+    guia = _preguntar(config.MODELOS["estudio"], pedido, tema, apuntes, **{"al_token": al_token} if al_token else {})
     if not guia:
         return agente.SIN_RESPUESTA
-    pie = f"*Escrita por {modelo} el {date.today():%Y-%m-%d}"
+    pie = f"*Escrita por Vision el {date.today():%Y-%m-%d}"
     guia = f"{guia}\n\n{pie} a partir de: {', '.join(documentos)}*" if apuntes else (
-        f"{AVISO_MEMORIA.format(modelo=modelo)}\n\n{guia}\n\n{pie}*"
+        f"{AVISO_MEMORIA}\n\n{guia}\n\n{pie}*"
     )
     ruta = _donde_guardar(documentos[0].rsplit("/", 1)[-1].rsplit(".", 1)[0] if indice.nombrado(tema) else tema)
     lugar = f"documentos/guias/{ruta.name}"
