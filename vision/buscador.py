@@ -180,6 +180,7 @@ CAMBIA = re.compile(
     r"|^(?!.*(?:\d|\b(?:funcion|codigo|programa|clase|variable|columna|archivo|guarda\w*)\b))"  # «guárdame la función precio»
     r"(?=.*\b(?:precio|cuanto (?:cuesta|vale|gana)n?)\b)"
 )
+_PRECIO = re.compile(r"\bcuanto (?:cuesta|vale)n?\b|\bprecios?\b")
 DE_AHORA = re.compile(rf"\b(?:{_TIEMPO}|noticias?|titulares|ultima hora|recientes?|ultim[oa]s?|que (?:paso|esta pasando|hay de nuevo))\b|\b202[5-9]\b")
 DE_NOTICIAS = re.compile(
     r"\W*(?:(?:y|oye|dime|dame|a ver|cuentame|cuales son|que hay de|hay|quiero|busca\w*|muestrame|leeme|en internet)\W+)*(?:las? |los )?(?:ultimas? |principales )?"
@@ -226,7 +227,7 @@ class Pregunta:
         self.contesta = _en_el_cargo(ocupa[1]) if ocupa else next((dato for pide, dato in ((_CUANDO, _ANO), (_CUANTO, _NUMERO), (_QUIEN, _NOMBRE)) if pide.search(normal)), None)
         self.cargo = bool(ocupa)
         self.que_es = bool(_QUE_ES.search(normal))
-        self.de_ahora = bool(DE_AHORA.search(normal) or CAMBIA.search(normal))
+        self.de_ahora = bool(DE_AHORA.search(normal) or CAMBIA.search(normal) or _PRECIO.search(normal))
 
     def con_todo(self):
         """El tema y lo demás que dice, como lo diría un título: de «¿quién inventó la bombilla?», «bombilla invención»."""

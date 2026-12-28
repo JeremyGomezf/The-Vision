@@ -127,6 +127,7 @@ def main(argumentos=None):
     analizador.add_argument("modelos", nargs="*", help="modelos de Ollama; si no pones, usa los de config.py")
     opciones = analizador.parse_args(argumentos)
     modelos = list(dict.fromkeys(opciones.modelos or [config.MODELOS["general"], config.MODELOS["codigo"]]))
+    config.INTERNET = False  # se compara lo que sabe cada modelo, no lo que encuentra el buscador
     preguntas = json.loads(PREGUNTAS.read_text(encoding="utf-8"))
 
     print("Buscando en los documentos de ejemplo...")

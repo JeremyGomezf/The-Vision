@@ -1,3 +1,4 @@
+import math
 import unittest
 from unittest.mock import patch
 
@@ -34,6 +35,23 @@ class Certeza(unittest.TestCase):
         mensajes = self.chat.call_args.args[1]
         self.assertEqual([m["content"] for m in mensajes], [certeza.SOLO_EL_DATO, "¿Quién fue Bolívar?", "a" * 300, "¿Cuándo fue?"])
         self.assertIs(self.chat.call_args.kwargs["pensar"], False)
+
+    def test_con_una_sola_consulta_se_le_nota_si_dudo(self):
+        """La palabra que menos segura le salió dice cuánto creerle a todo el dato."""
+        def dice(*pedazos):
+            return {"content": "".join(palabra for palabra, _ in pedazos), "logprobs": [{"token": palabra, "logprob": math.log(cuanto)} for palabra, cuanto in pedazos]}
+
+        for mensaje, dato, seguro in (
+            (dice(("Jorge", 0.99), (" Icaza", 1.0), (".", 0.1)), "Jorge Icaza", 0.99), (dice(("19", 1.0), ("37", 0.31)), "1937", 0.31), (dice(("No", 1.0), (" sé", 1.0)), "", 0.0),
+            ({"content": "1820"}, "1820", 0.0),
+        ):
+            with self.subTest(mensaje["content"]), patch.object(ollama, "chat", return_value=mensaje):
+                hallado = certeza.de_una("m", "¿Cuándo fue?")
+                self.assertEqual(hallado[0], dato)
+                self.assertAlmostEqual(hallado[1], seguro)
+        for cuanto, conoce in (0.99, True), (0.4, False):
+            with self.subTest(cuanto), patch.object(ollama, "chat", return_value=dice(("el", cuanto), (" proceso", cuanto))):
+                self.assertEqual(certeza.conoce("m", "la fotosíntesis"), conoce)
 
 
 if __name__ == "__main__":

@@ -20,7 +20,8 @@ class DeChat:
     def __init__(self):
         self.empieza = ""  # el comienzo del renglón, hasta ver si la primera letra es minúscula…
         self.quita = None  # …que todavía no se sabe
-        self.punto = False  # hay un punto sin mostrar: si con él termina el renglón, sobra
+        self.punto = False  # hay un punto sin mostrar: si con él termina el renglón, sobra…
+        self.seguidos = False  # …pero los tres de «espera...» no
         self.en_codigo = False
 
     def __call__(self, pedazo):
@@ -30,7 +31,7 @@ class DeChat:
         if letra == "\n":
             if self.empieza.lstrip().startswith("```"):
                 self.en_codigo = not self.en_codigo
-            sale, self.empieza, self.quita, self.punto = self.empieza, "", None, False
+            sale, self.empieza, self.quita, self.punto, self.seguidos = self.empieza, "", None, False, False
             return sale + letra
         if self.quita is None:
             self.empieza += letra
@@ -40,9 +41,10 @@ class DeChat:
             return sale.translate(ABREN) if self.quita else sale
         if not self.quita:
             return letra
-        if letra == "." and not self.punto:
+        if letra == "." and not (self.punto or self.seguidos):
             self.punto = True
             return ""
+        self.seguidos = letra == "."
         sale, self.punto = "." * self.punto + letra.translate(ABREN), False
         return sale
 
