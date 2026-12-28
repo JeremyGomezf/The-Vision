@@ -14,7 +14,6 @@ import queue
 import re
 import secrets
 import shutil
-import sqlite3
 import subprocess
 import sys
 import threading
@@ -30,7 +29,6 @@ from . import (
     rastreador, router, tablas, voz_propia,
 )
 from .calculadora import cuenta_directa
-from .catalogo import Catalogo
 from .formulas import en_simbolos
 from .medidas import medida_directa
 from .memoria import Memoria
@@ -73,7 +71,8 @@ También entiendo estas órdenes escritas:
 
 - `/programar juego.py que tenga cinco intentos`: cambia ese programa, o lo crea si no existe
 - `/nueva`: empezamos otra conversación; `/seguir`: volvemos a la anterior
-- `/olvidar`: borra el historial y las notas"""
+- `/olvidar`: borra el historial, las notas y lo que busqué en internet"""
+OLVIDADO = "Borré el historial, tus notas y lo que busqué en internet."
 
 AYUDA_HABLADA = (
     "Converso contigo, leo tus documentos y tus fotos, hago presentaciones, hojas de Excel y programas, y manejo tu PC. "
@@ -327,7 +326,8 @@ class Turno:
             self.avisar("anterior", mensajes=charla.historial)
         elif orden == "/olvidar":
             charla.olvidar()
-            self.mostrar("Borré historial y notas.")
+            self.avisar("olvidado")
+            self.mostrar(OLVIDADO)
         elif orden == "/ayuda":
             self.avisar("texto", texto=AYUDA)  # se lee mejor de lo que se escucha
         elif orden == "/indexar":
@@ -471,7 +471,8 @@ class Turno:
         if not self.aprobar("olvidar_todo", {"notas": "\n".join(["", *notas])} if notas else {}):
             return self.mostrar("No borré nada.")
         charla.olvidar()  # y esto que acaba de pedir tampoco se guarda
-        return self.mostrar("Borré el historial y tus notas. Lo que ves aquí se va al cerrar la ventana.")
+        self.avisar("olvidado")  # la página también cuenta lo que más pide
+        return self.mostrar(f"{OLVIDADO} Lo que ves aquí se va al cerrar la ventana.")
 
     def _programar(self, archivo, pedido):
         self.mostrar("Lo planifico, lo programo y lo pruebo. Antes de guardar algo te pido permiso.\n\n")
@@ -552,10 +553,7 @@ class Charla:
     def olvidar(self):
         """El historial, las notas y lo que buscó en internet, que también dice de qué hablaban."""
         self.memoria.olvidar()
-        with contextlib.suppress(sqlite3.Error):
-            catalogo = Catalogo()
-            catalogo.olvidar()
-            catalogo.cerrar()
+        buscador.olvidar()
         self.empezar()
 
     def viendo(self):

@@ -6,6 +6,7 @@ un índice, ordenar los resultados y, al final, leer. La diferencia es que este 
 
 Todo lo que sale a internet pasa por `internet.py`, y solo salen las palabras de la búsqueda.
 """
+import contextlib
 import queue
 import re
 import sqlite3
@@ -584,6 +585,14 @@ def _catalogo():
         return Catalogo()
     except sqlite3.Error:
         return None
+
+
+def olvidar():
+    """Borra qué buscó y qué leyó, que también dice de qué hablaban. El índice de los sitios se queda."""
+    with contextlib.suppress(sqlite3.Error):
+        if catalogo := _catalogo():
+            catalogo.olvidar()
+            catalogo.cerrar()
 
 
 def buscar(texto):

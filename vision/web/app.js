@@ -301,6 +301,8 @@ async function preguntar(texto, documentos) {
         acomodar(evento);
         if (!gustos.voz) altavoz.callar();
         if (evento.otra && $("quien").length < 3) avisar("Windows solo tiene una voz en español");
+      } else if (evento.tipo === "olvidado") {
+        sinRastro();
       } else if (evento.tipo === "grabar") {
         porGrabar = true;
       } else if (evento.tipo === "modelo") {
@@ -346,6 +348,14 @@ function nueva() {
   conCharla(false);
   ordenar("/nueva").catch((error) => avisar(error.message));
   campo.focus();
+}
+
+/** Lo que la página recuerda por su cuenta: qué pide más y la conversación de antes. */
+function sinRastro() {
+  olvidarUsos();
+  repetidos = [];
+  $("seguir").hidden = true;
+  elegirZona("");
 }
 
 async function seguir() {
@@ -698,9 +708,7 @@ async function despertar() {
   $("agenda").textContent = datos.agenda.length ? `Me pediste recordar: ${datos.agenda.join("; ")}` : "";
   prepararAjustes(datos, () => { altavoz.callar(); altavoz.decir("Así sueno. ¿Qué te parece?"); }, () => {
     nueva();
-    olvidarUsos();
-    repetidos = [];
-    ordenar("/olvidar").then(() => { $("seguir").hidden = true; elegirZona(""); avisar("Borré el historial y las notas"); });
+    ordenar("/olvidar").then(() => { sinRastro(); avisar("Borré el historial, tus notas y lo que busqué"); });
   }, grabarMiVoz);
   repetidos = datos.repetidos;
   despierta = true;

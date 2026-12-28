@@ -5,11 +5,12 @@ The Vision: asistente de IA local en consola (Python 3.10+, Ollama). Equipo: Jer
 
 ## Reglas que no se rompen
 - Sin APIs de pago. El modelo corre solo en la propia PC, con Ollama. A internet sale únicamente `vision/internet.py`, para
-  buscar en Wikipedia y leer páginas `https`: nunca manda notas, documentos ni archivos.
+  que su buscador lea páginas `https` (los sitios de `vision/sitios.txt`, Wikipedia y las que le den) y para el clima y el cambio
+  de monedas. Solo salen las palabras de la búsqueda: nunca notas, documentos ni archivos.
 - Solo la librería estándar de Python, salvo que el equipo apruebe otra cosa en `docs/DECISIONES.md`.
 - El agente pide permiso antes de escribir, ejecutar o entrar a internet. Los cambios de una tarea dentro de `trabajo/` se
   pueden aprobar de una vez, y cada persona puede apagar esas preguntas en su PC. Borrar y ejecutar se preguntan siempre.
-- Nada de claves, datos personales, modelos ni `vision.db` en Git.
+- Nada de claves, datos personales, grabaciones de voz, modelos ni `vision.db` en Git.
 - El código, comentarios y mensajes van en español.
 
 ## Cómo trabajar

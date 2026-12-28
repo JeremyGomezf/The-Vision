@@ -16,6 +16,9 @@
 - [x] (Jeremy) Que cierre y mueva ventanas, y que bloquee, suspenda y apague la PC
 - [x] (Jeremy) Primeros conocimientos compartidos: Ecuador, programación, redes y Python
 - [x] (Jeremy) Que busque en Wikipedia, lea páginas y haga una tarea entera con un solo permiso
+- [x] (Jeremy) Que averigüe lo que no sabe con un buscador propio, y diga de dónde lo sacó
+- [x] (Jeremy) Ventana con los colores del Vision clásico, su holograma y lo que más se le pide
+- [x] (Jeremy) Que hable como cada quien, con sus ejemplos, y con su voz grabada
 - [ ] (todos) Juntar documentos buenos sobre lo que queremos que sepa: apuntes propios o con licencia libre
 - [ ] (todos) Probar la ventana y anotar qué mejorar
 - [ ] (todos) Correr `python -m evaluacion` en su PC y elegir modelo con los resultados

@@ -256,7 +256,7 @@ class Conversar(Ventana):
         self.assertIn("No conozco", "".join(de("texto", self.mandar("/volar"))))
         self.assertIn("/programar", "".join(de("texto", self.mandar("/ayuda"))))
         self.assertIn("Uso:", de("texto", self.mandar("/programar"))[0])
-        self.mandar("/olvidar")
+        self.assertIn("olvidado", [evento["tipo"] for evento in self.mandar("/olvidar")])  # la página borra lo que cuenta ella
         self.mandar("¿Cómo va mi juego?", "Bien.")
         self.assertNotIn("uso Godot", str(self.modelo.recibido[0]))
 

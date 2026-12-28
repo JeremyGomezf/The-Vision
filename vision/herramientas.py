@@ -524,7 +524,7 @@ EN_PALABRAS = {
     "volver_a_la_version_anterior": "devolver {archivo} a como estaba",
     "guardar_guia": "guardar la guía en {archivo}",
     "olvidar": "olvidar esto",
-    "olvidar_todo": "borrar el historial y tus notas",
+    "olvidar_todo": "borrar el historial, tus notas y lo que busqué en internet",
 }
 
 

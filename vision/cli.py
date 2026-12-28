@@ -1,5 +1,5 @@
 """Interfaz de consola."""
-from . import agente, config, herramientas, motor, programador, router
+from . import agente, buscador, config, herramientas, motor, programador, router
 from .memoria import Memoria
 from .ollama import ErrorModelo
 from .rag import Indice
@@ -9,7 +9,7 @@ AYUDA = """Comandos:
   /programar <archivo.py> <pedido>   tres modelos crean el programa
   /indexar          lee la carpeta 'documentos'
   /recordar <dato>  guarda una nota permanente
-  /olvidar          borra historial y notas
+  /olvidar          borra historial, notas y lo que buscó en internet
   /ayuda            muestra esto
   /salir"""
 
@@ -82,7 +82,8 @@ def main():
                 print("Anotado.")
             elif texto == "/olvidar":
                 memoria.olvidar()
-                print("Borré historial y notas.")
+                buscador.olvidar()
+                print("Borré el historial, tus notas y lo que busqué en internet.")
             elif texto.startswith("/") and not texto.startswith("/agente "):
                 print("No conozco ese comando. Usa /ayuda.")
             else:
