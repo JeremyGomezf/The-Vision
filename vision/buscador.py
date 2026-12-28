@@ -88,6 +88,14 @@ _ATRIBUTOS = set(raices(
 ))
 
 
+# «La capital de Los Ríos»: hay otra región que se llama así en Chile, y un Bolívar en cada país.
+_PROVINCIAS = {normalizar(nombre): f"Provincia de {nombre}{' (Ecuador)' * (nombre == 'Bolívar')}" for nombre in (
+    "Azuay", "Bolívar", "Cañar", "Carchi", "Chimborazo", "Cotopaxi", "El Oro", "Esmeraldas", "Galápagos", "Guayas", "Imbabura", "Loja", "Los Ríos", "Manabí",
+    "Morona Santiago", "Napo", "Orellana", "Pastaza", "Pichincha", "Santa Elena", "Santo Domingo de los Tsáchilas", "Sucumbíos", "Tungurahua", "Zamora Chinchipe",
+)}
+_PROVINCIA = re.compile(rf"(?:capital|prefect[oa]|gobernadora?|cantones|provincia|poblacion|habitantes) (?:del? )?({'|'.join(_PROVINCIAS)})")
+
+
 def limpia(texto):
     """La parte que pregunta, sin lo que la rodea: «no no, ¿en qué año salió?, no pierdas el hilo» es «en qué año salió»."""
     texto = " ".join(texto.split())
@@ -138,11 +146,13 @@ _DE_CREACION = (
     "lanzamiento inicial aparecio creacion creado creada fundacion fundado fundada estreno estrenada publicado publicada publicacion inauguracion inaugurado "
     "origen inicio inventor inventado desarrollado"
 )
+_EDAD = r"\b(?:cuantos anos (?:tiene|cumpl\w+)|(?:que|cual es (?:la|su)) edad)\b"
 _DICE = {
     r"\b(?:crea\w*|creo|invent\w+|fund\w+|lanz\w+|sali[oó]|sale|estren\w+|apareci\w+|public\w+|inaugur\w+|empez\w+|descubri\w+)\b": _DE_CREACION,
     r"\bquien\w*\b.*\b(?:cre\w+|invent\w+|hizo|desarroll\w+|fund\w+|disen\w+)\b": "autor creador creadores desarrollador disenado fundador fundadores fundado inventor invento patente patento arquitecto creado",
     r"\bquien(?:es)? (?:es|son) (?:el|la|los|las)\b": "titular actual cargo ocupa",
-    r"\bnaci\w+|\bedad\b": "nacimiento nacio nacido nacida",
+    r"\bnaci\w+": "nacimiento nacio nacido nacida",
+    _EDAD: f"nacimiento nacio nacido nacida {_DE_CREACION}",
     r"\b(?:muri\w+|fallec\w+|muerte)\b": "fallecimiento fallecio murio muerte defuncion",
     r"\b(?:cuesta\w*|precio\w*|vale[n]?|cuanto sale)\b": "precio precios cuesta dolares usd valor desde",
     r"\b(?:habitantes|poblacion|viven?|gente)\b": "poblacion habitantes hab censo total",
@@ -163,8 +173,9 @@ _DE_VERBO = {
     "cread": "creación", "dirig": "director", "escrib": "autor", "escrit": "autor", "pinto": "pintor", "canta": "canción", "compus": "compositor",
     "interpret": "reparto", "adopt": "adopción", "salio": "lanzamiento", "lanz": "lanzamiento", "metio": "goles",
 }
-_QUE_COSA = set(raices("año fecha siglo día mes década país ciudad lugar provincia"))
+_QUE_COSA = set(raices("año años edad fecha siglo día mes década país ciudad lugar provincia"))
 _ANO, _CUANDO = re.compile(r"\b(?:1\d|20)\d\d\b|\bsiglo\b"), re.compile(r"\b(?:cuando|(?:en|de|desde) que (?:ano|fecha|siglo|dia|mes|decada|epoca)|a que (?:edad|hora)|hace cuanto|fecha)\b")
+_ANOS = re.compile(r"\(\d+ años\)|\bhace \d+ años")  # la ficha dice «24 de junio de 1987 (39 años)»
 _NUMERO, _CUANTO = re.compile(r"\d"), re.compile(r"\bcuant[oa]s?\b|\bprecios?\b|\ba como\b")
 _NOMBRE, _QUIEN = re.compile(r"\b[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+ [A-ZÁÉÍÓÚÑ]|: [A-ZÁÉÍÓÚÑ]"), re.compile(r"\bquien(?:es)?\b")
 _QUIEN_OCUPA = re.compile(r"\bquien(?:es)? (?:es|son) (?:el|la|los|las) (?:actual(?:es)? |nuev[oa]s? )?(?!que\b)(\w+)")
@@ -221,10 +232,11 @@ class Pregunta:
         cuando = _CUANDO.search(normal)
         dicen = [palabras for patron, palabras in _DICE.items() if re.search(patron, normal)]
         self.dice = {raiz for palabras in dicen for raiz in raices(palabras)} | set(() if dicen else self.otras) | ({"fecha"} if cuando else set())
+        self.dice |= _ATRIBUTOS & set(self.del_tema)  # «capital de Loja»: la ficha dice «Capital: Loja»
         if cuando and not (dicen or self.otras):  # «¿de qué año es Titanic?»
             self.dice |= set(raices(_DE_CREACION))
         ocupa = _QUIEN_OCUPA.search(normal)
-        self.contesta = _en_el_cargo(ocupa[1]) if ocupa else next((dato for pide, dato in ((_CUANDO, _ANO), (_CUANTO, _NUMERO), (_QUIEN, _NOMBRE)) if pide.search(normal)), None)
+        self.contesta = _en_el_cargo(ocupa[1]) if ocupa else next((dato for pide, dato in ((_CUANDO, _ANO), (re.compile(_EDAD), _ANOS), (_CUANTO, _NUMERO), (_QUIEN, _NOMBRE)) if pide.search(normal)), None)
         self.cargo = bool(ocupa)
         self.que_es = bool(_QUE_ES.search(normal))
         self.de_ahora = bool(DE_AHORA.search(normal) or CAMBIA.search(normal) or _PRECIO.search(normal))
@@ -241,7 +253,8 @@ class Pregunta:
         con_el = re.search(rf"\b(?:el|la|los|las|the) {re.escape(self.tema)}", limpia(self.texto), re.IGNORECASE)
         partes = re.split(r"\s+(?:de|del|en|al?)\s+(?:(?:el|la|los|las)\s+)?", self.tema)
         finales = [self.tema[self.tema.rindex(parte) :] for parte in partes[1:] if len(raices(parte)) > 0 and len(parte) > 3]
-        return list(dict.fromkeys(filter(None, (self.tema, con_el and con_el[0], *finales))))
+        provincia = _PROVINCIA.fullmatch(normalizar(self.tema))
+        return list(dict.fromkeys(filter(None, (provincia and _PROVINCIAS[provincia[1]], self.tema, con_el and con_el[0], *finales))))
 
 
 # --- Encontrar dónde leer
@@ -414,10 +427,18 @@ _RUIDO = re.compile(  # lo que rodea a las noticias
 _SIGUE = re.compile(r"[-•(]|desde |hasta |y ", re.IGNORECASE)  # «• Total | 288 072 hab.» sigue a «Población (2022)»
 
 
+def _de_a_uno(renglones):
+    """«Alcalde; Vicealcaldesa | Aquiles Álvarez; Tatiana Coronel» son dos datos: así se sabe cuál es de cuál."""
+    for renglon in renglones:
+        nombre, _, valor = renglon.partition(" | ")
+        nombres, valores = nombre.split("; "), valor.split("; ")
+        yield from (f"{uno} | {otro}" for uno, otro in zip(nombres, valores)) if len(nombres) == len(valores) > 1 else (renglon,)
+
+
 def _ficha(renglones):
     """Los datos del cuadro que abre un artículo, cada uno entero: «Lanzamiento: 19 de noviembre de 2026»."""
     datos = []
-    for renglon in renglones:
+    for renglon in _de_a_uno(renglones):
         if datos and _SIGUE.match(renglon) and len(datos[-1]) < 200:
             datos[-1] += ("; " if " | " in datos[-1] or ": " in datos[-1] else ": ") + renglon.lstrip("-• ").replace(" | ", ": ")
         else:
@@ -634,7 +655,8 @@ def _donde(pregunta, catalogo):
         anotar_titulares(catalogo, pedidos)
     paginas = _del_indice(catalogo, pregunta, rareza) if catalogo else []
     try:
-        if sugerencia and _se_llama(pregunta, rareza, [*paginas, *suyas]) < 0.9:  # «sql sever» es «sql server»
+        bien_escrita = _PROVINCIA.fullmatch(normalizar(pregunta.tema))  # y «capital de bolivar» no es «capital de Bolivia»
+        if sugerencia and not bien_escrita and _se_llama(pregunta, rareza, [*paginas, *suyas]) < 0.9:  # «sql sever» es «sql server»
             corregida = Pregunta(pregunta.texto, sugerencia)
             corregida.otras = [raiz for raiz in corregida.otras if raiz not in pregunta.del_tema]
             otra_rareza = _rareza(catalogo, corregida)

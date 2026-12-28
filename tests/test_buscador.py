@@ -38,6 +38,9 @@ class LaPregunta(unittest.TestCase):
         self.assertEqual(Pregunta("¿quién inventó la bombilla?").con_todo(), "bombilla invención")
         self.assertEqual(Pregunta("¿quién dirigió El Padrino?").nombres(), ["Padrino", "El Padrino"])
         self.assertIn("Manabí", Pregunta("¿cuál es la capital de Manabí?").nombres())
+        for dicho, articulo in ("¿cuál es la capital de Los Ríos?", "Provincia de Los Ríos"), ("capital de bolivar", "Provincia de Bolívar (Ecuador)"):  # las de aquí
+            with self.subTest(dicho):
+                self.assertEqual(Pregunta(dicho).nombres()[0], articulo)
         for dicho, cargo in ("¿quién es el alcalde de Machala?", True), ("¿quién es Messi?", False), ("¿quién es el que canta?", False):
             with self.subTest(dicho):
                 self.assertEqual(Pregunta(dicho).cargo, cargo)
@@ -54,9 +57,10 @@ class LaPregunta(unittest.TestCase):
 class LaPagina(unittest.TestCase):
     def test_la_ficha_y_las_listas_quedan_en_un_renglon(self):
         """Sueltos, «• Total | 288 072 hab.» no dice de qué, y «- fiebre», tampoco."""
-        texto = f"Tipo | Ciudad\nPoblación (2022)\n• Total | 288 072 hab.\nAlcalde | Darío Macas\n{LARGO}\n\n# Historia\n\nLos síntomas son:\n- fiebre\n- tos\nFoto: Juan"
+        texto = f"Tipo | Ciudad\nPoblación (2022)\n• Total | 288 072 hab.\nAlcalde; Capital de | Darío Macas; El Oro\n{LARGO}\n\n# Historia\n\nLos síntomas son:\n- fiebre\n- tos\nFoto: Juan"
         self.assertEqual(buscador._trozos(texto), [
-            ("", "Tipo: Ciudad", True), ("", "Población (2022): Total: 288 072 hab.", True), ("", "Alcalde: Darío Macas", True), ("", LARGO, False),
+            ("", "Tipo: Ciudad", True), ("", "Población (2022): Total: 288 072 hab.", True), ("", "Alcalde: Darío Macas", True),
+            ("", "Capital de: El Oro", True), ("", LARGO, False),
             ("Historia", "Los síntomas son: fiebre; tos", False),
         ])
 
@@ -132,6 +136,16 @@ class Buscar(unittest.TestCase):
         ))
         [(*_, dice)] = buscador.partes(buscador.buscar("¿quién es el alcalde de Machala?"))
         self.assertTrue(dice.startswith("Alcalde: Darío Macas"), dice)
+
+    def test_la_edad_tambien(self):
+        self.wikipedia("Shakira", (
+            f"Nacimiento | 2 de febrero de 1977 (49 años)\nPaís | Colombia\nOcupación | Cantante\n{LARGO}\nShakira, a los diez años de edad, ya cantaba.\n"
+            f"A los catorce años de edad, Shakira publicó su primer disco. {LARGO}"
+        ))
+        for pregunta in "¿qué edad tiene Shakira?", "cuantos años tiene Shakira":
+            with self.subTest(pregunta):
+                [(*_, dice)] = buscador.partes(buscador.buscar(pregunta))
+                self.assertTrue(dice.startswith("Nacimiento: 2 de febrero de 1977 (49 años)"), dice)
 
     def test_tambien_lee_los_sitios_que_rastreo(self):
         self.anotar("recetas.com", ("https://recetas.com/bolon-de-verde", "", "", ""), ("https://recetas.com/seco-de-pollo", "", "", ""))
