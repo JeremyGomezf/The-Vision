@@ -1,4 +1,4 @@
-"""Convierte texto en voz, con las voces que ya trae Windows o con la que grabó la persona: sin internet y sin instalar nada."""
+"""Convierte texto en voz, con las voces que ya trae Windows o con las que se grabaron en esta PC: sin internet y sin instalar nada."""
 import base64
 import contextlib
 import io
@@ -9,7 +9,7 @@ import threading
 import unicodedata
 import wave
 
-from . import config, senal, voz_propia
+from . import config, mi_voz, senal, voz_propia
 from .formulas import ABAJO, ARRIBA
 
 HERCIOS = 22050
@@ -48,35 +48,39 @@ class ErrorVoz(Exception):
 
 
 class Voz:
-    """La voz de la persona o, si no la grabó, las de Windows en español. Se abren la primera vez que se usan, y otra vez si se cierran."""
+    """Las voces grabadas o, si no hay ninguna, las de Windows en español. Se abren la primera vez que se usan, y otra vez si se cierran."""
 
     def __init__(self):
-        self._mia = None  # (cuándo la armó, la voz)
+        self._propias = {}  # carpeta: (cuándo se armó, la voz, o None si quedó dañada)
         self._voces = {}  # nombre: su número en el guion
         self._proceso = None
         self._turno, self._cargando = threading.Lock(), threading.Lock()
 
     def preparar(self):
-        """Los nombres de las voces. Si la persona grabó la suya, no hay otra. Si no, primero la de config.py: tarda unos segundos la primera vez."""
+        """Los nombres de las voces. Si hay grabadas, solo esas. Si no, primero la de config.py: tarda unos segundos la primera vez."""
         if self._propia():
             self.cerrar()  # las de Windows ya no hacen falta
-            return [voz_propia.NOMBRE]
+            return list(mi_voz.listas())
         with self._turno:
             self._abrir()
         return sorted(self._voces, key=lambda nombre: config.VOZ.casefold() not in nombre.casefold())
 
-    def _propia(self):
-        """La voz que grabó la persona, o None si no la grabó o quedó dañada."""
+    def _propia(self, nombre=""):
+        """La voz grabada con ese nombre o, si no está, la primera que sirva. None si no hay ninguna."""
+        listas = mi_voz.listas()
+        with self._cargando:
+            return next(filter(None, map(self._abierta, sorted(listas.values(), key=lambda lugar: lugar != listas.get(nombre)))), None)
+
+    def _abierta(self, lugar):
         try:
-            cuando = (config.MI_VOZ / "voz.json").stat().st_mtime_ns
+            cuando = (lugar / "voz.json").stat().st_mtime_ns
         except OSError:
             return None
-        with self._cargando:
-            if not self._mia or self._mia[0] != cuando:  # la armó de nuevo, con más frases
-                self._mia = cuando, None
-                with contextlib.suppress(OSError, ValueError, KeyError, IndexError):
-                    self._mia = cuando, voz_propia.abrir(config.MI_VOZ)
-            return self._mia[1]
+        if self._propias.get(lugar, (0, None))[0] != cuando:  # la armó de nuevo, con más frases
+            self._propias[lugar] = cuando, None
+            with contextlib.suppress(OSError, ValueError, KeyError, IndexError):
+                self._propias[lugar] = cuando, voz_propia.abrir(lugar)
+        return self._propias[lugar][1]
 
     def _abrir(self):
         if self._proceso and self._proceso.poll() is None:
@@ -108,7 +112,7 @@ class Voz:
 
     def sintetizar(self, texto, voz="", velocidad=0):
         """Devuelve el audio en formato WAV. La velocidad va de -10 a 10."""
-        if propia := self._propia():
+        if propia := self._propia(voz):
             if self._proceso:  # la acaba de grabar
                 self.cerrar()
             return senal.escribir(propia.decir(texto, max(-10, min(10, int(velocidad)))))

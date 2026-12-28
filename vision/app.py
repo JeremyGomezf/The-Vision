@@ -26,7 +26,7 @@ from urllib.parse import unquote
 
 from . import (
     agenda, agente, averiguar, buscador, computadora, config, ejecucion, estudio, herramientas, mi_voz, motor, oido, ollama, programador, rag,
-    rastreador, router, tablas, voz_propia,
+    rastreador, router, tablas,
 )
 from .calculadora import cuenta_directa
 from .formulas import en_simbolos
@@ -168,13 +168,16 @@ GUSTOS = {
         ({}, "Para apagarme, cierra esta ventana: ahí suelto la memoria de tu tarjeta gráfica."),
 }
 OTRA_VOZ = re.compile(next(patron for patron, (cambia, _) in GUSTOS.items() if "otra" in cambia))
-# «Graba mi voz» abre la grabación. «Habla con mi voz» también, si todavía no la grabó.
+# «Graba mi voz» y «agrega otra voz» abren la grabación. «Habla con mi voz» también, si todavía no hay ninguna.
 GRABAR_VOZ = re.compile(
-    r"(?:(?:quiero|vamos a|puedes|podrias|oye|vision) )*(?:vuelve a )?(?:graba(?:r|me)?|aprende(?:r|te)?|copia(?:r)?|clona(?:r)?|imita(?:r)?)"
+    r"(?:(?:quiero|vamos a|puedes|podrias|oye|vision) )*(?:vuelve a )?(?:"
+    r"(?:graba(?:r|me)?|aprende(?:r|te)?|copia(?:r)?|clona(?:r)?|imita(?:r)?|agrega(?:r)?|anad(?:e|ir)|suma(?:r)?)"
     r" (?:otra vez |de nuevo )?mi voz(?: .{0,30})?"
+    r"|(?:graba(?:r)?|agrega(?:r)?|anad(?:e|ir)|suma(?:r)?) (?:otra voz|una (?:nueva )?voz(?: nueva)?|la voz de (?P<quien>.{1,20})))"
 )
-CON_MI_VOZ = re.compile(
-    r"(?:(?:quiero|que|puedes|podrias|oye|vision) )*(?:habla(?:me|r|s)?|hables|usa(?:r)?|uses|pon(?:te|er)?|responde(?:me)?|contesta(?:me)?) (?:con )?mi voz"
+CON_LA_VOZ = re.compile(
+    r"(?:(?:quiero|que|puedes|podrias|oye|vision) )*(?:habla(?:me|r|s)?|hables|usa(?:r)?|uses|pon(?:te|er)?|responde(?:me)?|contesta(?:me)?|cambia(?:te)?)"
+    r" (?:con |a |por )?(?:mi voz|la voz de (?P<quien>.{1,20}))"
 )
 FALLO = "Algo me falló por dentro. Inténtalo otra vez y, si vuelve a pasar, cierra esta ventana y ábrela de nuevo."
 CABECERAS = {
@@ -346,17 +349,23 @@ class Turno:
             self._conversar(charla, resto if orden == "/agente" else self.texto)
 
     def _de_su_voz(self, dicho):
-        """«Graba mi voz», «habla con mi voz» y, si ya la tiene, «cambia tu voz». Devuelve qué contestó."""
-        lista = (config.MI_VOZ / "voz.json").is_file()
-        if lista and OTRA_VOZ.fullmatch(dicho):
-            respuesta = "Ya hablo solo con tu voz. Si quieres que suene mejor, di «graba mi voz» y me lees más frases."
-        elif lista and CON_MI_VOZ.fullmatch(dicho):
-            self.avisar("gusto", quien=voz_propia.NOMBRE, voz=True)
-            respuesta = "Listo, así sueno con tu voz."
-        elif GRABAR_VOZ.fullmatch(dicho) or CON_MI_VOZ.fullmatch(dicho):
-            respuesta = "Vamos a grabar tu voz: te muestro frases cortas y tú las lees."
+        """«Graba mi voz», «usa la voz de Ana» y, si solo hay una grabada, «cambia tu voz». Devuelve qué contestó."""
+        otra, con, graba = (patron.fullmatch(dicho) for patron in (OTRA_VOZ, CON_LA_VOZ, GRABAR_VOZ))
+        listas = list(mi_voz.listas()) if otra or con else []
+        if otra and len(listas) == 1:
+            respuesta = "Por ahora solo tengo esta voz grabada. Para agregar otra, di «graba mi voz»."
+        elif con and listas:
+            cual = [nombre for nombre in listas if not con["quien"] or normalizar(nombre) == con["quien"]]
+            if len(cual) == 1:
+                self.avisar("gusto", quien=cual[0], voz=True)
+                respuesta = "Listo, así sueno con esa voz."
+            else:  # una que no está, o «mi voz» y hay varias
+                respuesta = "No tengo esa voz." if con["quien"] else "¿Cuál es la tuya?"
+                respuesta += f" Tengo estas: {', '.join(listas)}. Elígela en Ajustes, o di «graba mi voz» para agregar otra."
+        elif graba or con and not con["quien"]:
+            respuesta = "Vamos a grabar la voz: te muestro frases cortas y las lees."
             self.avisar("texto", texto=respuesta)  # sin decirlo: el micrófono se abre enseguida
-            self.avisar("grabar")
+            self.avisar("grabar", nombre=(graba and graba["quien"] or "").title())
             return respuesta
         else:
             return ""
@@ -674,7 +683,7 @@ class Cabina:
         repetidos = memoria.repetidos()
         memoria.cerrar()
         return {
-            "ollama": hay is not None, "faltan": faltan, "voces": voces, "anterior": anterior,
+            "ollama": hay is not None, "faltan": faltan, "voces": voces, "grabadas": bool(mi_voz.listas()), "anterior": anterior,
             "modelo": config.MODELOS["general"], "agenda": cercanas, "repetidos": repetidos,
         }
 
@@ -717,7 +726,10 @@ class Puerta(BaseHTTPRequestHandler):
         if self.path == "/estado" and self._permitido():
             return self._responder(200, self.cabina.estado())
         if self.path == "/frases" and self._permitido():
-            return self._responder(200, mi_voz.estado())
+            try:
+                return self._responder(200, mi_voz.estado(unquote(self.headers.get("X-Voz", ""))))
+            except ValueError as error:  # con ese nombre no se puede crear su carpeta
+                return self._responder(422, {"error": f"{error}."})
         archivo = WEB / ("index.html" if self.path == "/" else self.path[1:])
         if self._permitido(con_clave=False) and archivo.parent == WEB and archivo.is_file():
             return self._responder(200, archivo.read_bytes(), TIPOS[archivo.suffix])
@@ -752,13 +764,16 @@ class Puerta(BaseHTTPRequestHandler):
         self._responder(200, audio, "audio/wav")
 
     def _grabacion(self, cuerpo):
-        """Una frase que leyó para prestarle su voz. Si no sirve, contesta por qué."""
-        self._responder(200, {"problema": mi_voz.guardar(unquote(self.headers["X-Frase"]), cuerpo)})
+        """Una frase que alguien leyó para prestarle su voz. Si no sirve, contesta por qué."""
+        self._responder(200, {"problema": mi_voz.guardar(unquote(self.headers["X-Voz"]), unquote(self.headers["X-Frase"]), cuerpo)})
 
-    def _armar(self, _):
+    def _armar(self, cuerpo):
+        nombre = json.loads(cuerpo)["voz"]
+
         def avance():
             try:
-                yield from ({"tipo": "avance", "parte": parte} for parte in mi_voz.armar())
+                yield from ({"tipo": "avance", "parte": parte} for parte in mi_voz.armar(nombre))
+                yield {"tipo": "voces", "voces": list(mi_voz.listas())}
             except (OSError, ValueError) as error:
                 yield {"tipo": "error", "texto": f"{error}."}
 

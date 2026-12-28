@@ -743,42 +743,73 @@ class Audio(Ventana):
         datos = json.load(self.pedir("/frases"))
         self.assertEqual((datos["frases"], datos["hechas"], len(datos["segundos"])), (mi_voz.FRASES, [], len(mi_voz.FRASES)))
         self.assertLess(datos["minimo"], datos["bastante"])
-        frase = quote("Hola, ¿en qué te ayudo?")
+        frase, ana = quote("Hola, ¿en qué te ayudo?"), quote("Ana María")
         callada = senal.escribir(array("h", [0] * 48000))
-        self.assertIn("muy bajito", json.load(self.pedir("/grabacion", callada, X_Frase=frase))["problema"])
+        self.assertIn("muy bajito", json.load(self.pedir("/grabacion", callada, X_Voz=ana, X_Frase=frase))["problema"])
         with patch.object(mi_voz, "revisar", return_value=("", 0, 48000)):
-            self.assertEqual(json.load(self.pedir("/grabacion", callada, X_Frase=frase)), {"problema": ""})
-        self.assertEqual(json.load(self.pedir("/frases"))["hechas"], [0])
-        for cuerpo, cual in (callada, quote("una que nadie pidió")), (b"cualquier cosa", frase), (callada, None):
-            with self.subTest(cual, largo=len(cuerpo)):
-                self.assertEqual(self.pedir("/grabacion", cuerpo, X_Frase=cual).status, 400)
+            self.assertEqual(json.load(self.pedir("/grabacion", callada, X_Voz=ana, X_Frase=frase)), {"problema": ""})
+        for de_quien, nombre, hechas in ({}, "Ana María", [0]), ({"X_Voz": quote("ana maria")}, "Ana María", [0]), ({"X_Voz": "Luis"}, "Luis", []):
+            with self.subTest(de_quien):
+                datos = json.load(self.pedir("/frases", **de_quien))
+                self.assertEqual((datos["nombre"], datos["hechas"]), (nombre, hechas))
+        respuesta = self.pedir("/frases", X_Voz=quote("../fuera"))
+        self.assertEqual((respuesta.status, json.load(respuesta)), (422, {"error": "Escribe solo el nombre, sin signos."}))
+        for cuerpo, voz, cual in (
+            (callada, ana, quote("una que nadie pidió")), (b"cualquier cosa", ana, frase), (callada, ana, None), (callada, None, frase),
+            (callada, quote("../fuera"), frase),
+        ):
+            with self.subTest(cual, voz=voz, largo=len(cuerpo)):
+                self.assertEqual(self.pedir("/grabacion", cuerpo, X_Voz=voz, X_Frase=cual).status, 400)
 
     def test_arma_su_voz_y_dice_cuanto_lleva(self):
         def falla():
             yield 0.5
-            raise ValueError("No pude armar tu voz con estas grabaciones")
+            raise ValueError("No pude armar la voz con estas grabaciones")
 
         with patch.object(computadora, "despierta") as despierta:
             for avance, eventos in (
-                (iter([0.5, 1.0]), [{"tipo": "avance", "parte": 0.5}, {"tipo": "avance", "parte": 1.0}]),
-                (falla(), [{"tipo": "avance", "parte": 0.5}, {"tipo": "error", "texto": "No pude armar tu voz con estas grabaciones."}]),
+                (iter([0.5, 1.0]), [{"tipo": "avance", "parte": 0.5}, {"tipo": "avance", "parte": 1.0}, {"tipo": "voces", "voces": ["Ana", "Luis"]}]),
+                (falla(), [{"tipo": "avance", "parte": 0.5}, {"tipo": "error", "texto": "No pude armar la voz con estas grabaciones."}]),
             ):
-                with self.subTest(eventos[-1]["tipo"]), patch.object(mi_voz, "armar", return_value=avance):
-                    self.assertEqual([evento for renglon in self.pedir("/armar", {}) if (evento := json.loads(renglon))["tipo"] != "sigo"], eventos)
+                with self.subTest(eventos[-1]["tipo"]), patch.object(mi_voz, "armar", return_value=avance) as armar, \
+                        patch.object(mi_voz, "listas", return_value={"Ana": None, "Luis": None}):
+                    self.assertEqual([evento for renglon in self.pedir("/armar", {"voz": "Luis"}) if (evento := json.loads(renglon))["tipo"] != "sigo"], eventos)
+                    armar.assert_called_once_with("Luis")
         self.assertEqual([uno.args[0] for uno in despierta.call_args_list], [True, False] * 2)  # que la PC no se duerma a la mitad
 
     def test_se_pide_hablando(self):
-        for pedido in "Graba mi voz", "quiero grabar mi voz", "¿Puedes aprender mi voz?", "Vision, graba mi voz para que hables como yo", "habla con mi voz":
+        for pedido, nombre in (
+            ("Graba mi voz", ""), ("quiero grabar mi voz", ""), ("¿Puedes aprender mi voz?", ""), ("habla con mi voz", ""),
+            ("Vision, graba mi voz para que hables como yo", ""), ("agrega otra voz", ""), ("Quiero añadir una voz nueva", ""),
+            ("Agrega la voz de Ana María", "Ana Maria"),
+        ):
             with self.subTest(pedido):
-                self.assertEqual([evento["tipo"] for evento in self.mandar(pedido, voz=True)][:2], ["texto", "grabar"])
+                eventos = self.mandar(pedido, voz=True)
+                self.assertEqual([evento["tipo"] for evento in eventos][:2], ["texto", "grabar"])
+                self.assertEqual(de("grabar", eventos, "nombre"), [nombre])
         self.assertEqual(de("grabar", self.mandar("¿Cómo grabo un video?", "Con la cámara."), "tipo"), [])
-        config.MI_VOZ.mkdir()
-        (config.MI_VOZ / "voz.json").write_text("{}", encoding="utf-8")  # ya la tiene
-        self.assertEqual(de("gusto", self.mandar("habla con mi voz"), "quien"), ["Mi voz"])
+
+    def test_elige_entre_las_grabadas(self):
+        def agregar(nombre):
+            (config.MI_VOZ / nombre).mkdir(parents=True)
+            (config.MI_VOZ / nombre / "voz.json").write_text("{}", encoding="utf-8")
+
+        agregar("Ana")
+        self.assertEqual(de("gusto", self.mandar("habla con mi voz"), "quien"), ["Ana"])
         eventos = self.mandar("cambia tu voz")
         self.assertEqual(de("gusto", eventos, "tipo"), [])
-        self.assertIn("solo con tu voz", "".join(de("texto", eventos)))
-        self.assertEqual(de("grabar", self.mandar("graba mi voz"), "tipo"), ["grabar"])  # para sumarle más frases
+        self.assertIn("solo tengo esta voz", "".join(de("texto", eventos)))
+        agregar("José Luis")
+        for pedido, cual in ("usa la voz de Ana", "Ana"), ("Cambia a la voz de José Luis", "José Luis"), ("habla con la voz de jose luis", "José Luis"):
+            with self.subTest(pedido):
+                self.assertEqual(de("gusto", self.mandar(pedido), "quien"), [cual])
+        self.assertEqual(de("gusto", self.mandar("cambia tu voz"), "otra"), [True])
+        for pedido, contesta in ("habla con mi voz", "¿Cuál es la tuya? Tengo estas: Ana, José Luis."), ("usa la voz de Eva", "No tengo esa voz. Tengo estas"):
+            with self.subTest(pedido):
+                eventos = self.mandar(pedido)
+                self.assertEqual(de("gusto", eventos, "tipo"), [])
+                self.assertIn(contesta, "".join(de("texto", eventos)))
+        self.assertEqual(de("grabar", self.mandar("graba mi voz"), "tipo"), ["grabar"])
 
 
 class Estado(Ventana):
@@ -795,7 +826,7 @@ class Estado(Ventana):
         with patch.object(config, "MODELOS", modelos):
             estado = json.load(self.pedir("/estado"))
         self.assertEqual(estado, {
-            "ollama": True, "faltan": [], "voces": ["Raul", "Sabina"], "anterior": False, "modelo": "a:latest",
+            "ollama": True, "faltan": [], "voces": ["Raul", "Sabina"], "grabadas": False, "anterior": False, "modelo": "a:latest",
             "agenda": [], "repetidos": [],
         })
         self.assertEqual(modelos["codigo"], "a:latest")  # programa el que ya está, sin bajar otro enorme

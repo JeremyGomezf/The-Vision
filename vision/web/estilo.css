@@ -407,7 +407,7 @@ dialog[open] { display: grid; gap: 1rem; animation: aparecer .2s var(--suave); }
 dialog::backdrop { background: #0b1206c0; backdrop-filter: blur(4px); }
 dialog label { display: grid; grid-template-columns: 1fr 11rem; align-items: center; gap: 1rem; }
 dialog input { width: 100%; accent-color: var(--amarillo); }
-dialog select { min-height: 2.5rem; padding: 0 .5rem; border: 1px solid var(--borde); border-radius: var(--esquina); background: var(--fondo); }
+dialog select, .de-quien input { min-height: 2.5rem; padding: 0 .5rem; border: 1px solid var(--borde); border-radius: var(--esquina); background: var(--fondo); }
 dialog p { color: var(--tenue); font-size: .9rem; }
 
 /* --- Lo que haces tú. La línea de arriba es el nervio por donde entra tu voz y sale la suya */
@@ -509,10 +509,12 @@ body[data-estado="escuchando"] #hablar { box-shadow: 0 0 0 3px var(--fondo), 0 0
 .grabando-voz header { min-height: calc(3rem + 1px); }
 #grabacion { display: grid; gap: 1rem; width: min(100%, 44rem); margin: 0 auto; padding: .25rem 1rem 1rem; }
 .cuenta { display: flex; align-items: center; gap: .75rem; color: var(--tenue); font: .875rem/1.25rem var(--titulos); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.de-quien { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.de-quien input { flex: 1 1 12rem; font: inherit; }
 #grabacion ul { display: grid; gap: .5rem; padding-left: 1.25rem; }
 #grabacion li::marker { color: var(--rojo-claro); }
 .frase { display: grid; align-content: center; min-height: 9rem; font: 400 1.75rem/2.25rem var(--titulos); text-align: center; text-wrap: balance; animation: aparecer .3s var(--suave); }
-#grabacion:not([data-paso="inicio"]) ul, #grabacion:not([data-paso="leer"]) .frase { display: none; }
+#grabacion:not([data-paso="inicio"]) :is(ul, .de-quien), #grabacion:not([data-paso="leer"]) .frase { display: none; }
 button:disabled { opacity: .4; pointer-events: none; }
 
 /* --- Ventana angosta: el núcleo y su estado en una fila, para que quede más lugar donde leer */

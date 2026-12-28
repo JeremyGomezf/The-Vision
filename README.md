@@ -84,13 +84,17 @@ llena la memoria con conversaciones pasadas.
 
 ## Que hable con tu voz
 
-Sin hacer nada, habla con las voces en español de Windows (Configuración > Hora e idioma > Voz). Para que hable con la tuya, di
-«graba mi voz»: te muestra frases cortas, las lees y con ellas la arma. Desde 25 frases ya habla, con 40 suena bien (unos cuatro
-minutos) y con todas, mejor. Puedes parar y seguir otro día. Cuando está lista, es la única que usa.
+Sin hacer nada, habla con las voces en español de Windows (Configuración > Hora e idioma > Voz). Para que hable con la tuya, elige
+«Agregar una voz…» en Ajustes, o di «graba mi voz»: pones tu nombre, te muestra frases cortas, las lees y con ellas la arma. Desde
+25 frases ya habla, con 40 suena bien (unos cuatro minutos) y con todas, mejor. Puedes parar y seguir otro día.
+
+En una misma PC puede haber varias, cada una en su carpeta: `mi-voz/<nombre>/`. Agregar una no toca las grabaciones de las otras ni
+cambia la voz que está en uso. Para cambiarla, elígela en Ajustes o di «usa la voz de Ana». Con una grabada, las de Windows ya no salen.
 
 La voz sale de pedazos de tus grabaciones: lo que leíste entero suena entero, y en lo demás a veces se nota una unión. Graba en un
-cuarto callado y sin audífonos Bluetooth, que suenan a teléfono. En `mi-voz/frases.txt` puedes sumar, una por línea, las que quieras
-que diga perfectas. Todo queda en `mi-voz/`, en tu PC, y no se sube a Git; para volver a las de Windows, borra esa carpeta.
+cuarto callado y sin audífonos Bluetooth, que suenan a teléfono. En un `frases.txt` dentro de tu carpeta puedes sumar, una por línea,
+las que quieras que diga perfectas. Todo queda en tu PC y no se sube a Git. Para llevar una voz a otra PC, copia su carpeta; para
+quitarla, bórrala. No se la pases a cualquiera: con ella se puede imitar a esa persona.
 
 ## Su buscador
 

@@ -1,13 +1,13 @@
-// Grabar tu voz, frase por frase, para que hable con ella. Las grabaciones se quedan en esta PC.
+// Grabar la voz de alguien, frase por frase, para que hable con ella. Las grabaciones se quedan en esta PC, cada voz aparte.
 
 import { Microfono } from "./sonido.js";
 
 const $ = (id) => document.getElementById(id);
 
-/** `alCambiar` vuelve a dibujar la ventana, `alSalir` recibe qué contarle a la persona y `alArmar` avisa que ya hay voz. */
+/** `alCambiar` vuelve a dibujar la ventana, `alSalir` recibe qué contarle a la persona y `alArmar`, las voces que hay y la nueva. */
 export function crearGrabacion({ pedir, eventos, alCambiar, alSalir, alArmar }) {
-  const lugar = $("grabacion"), [cuenta, barra, frase, atras, saltar, salir, empieza] = [
-    ".cuenta span", "progress", ".frase", ".atras", ".saltar", ".salir", ".empieza",
+  const lugar = $("grabacion"), [cuenta, barra, quien, frase, atras, saltar, salir, empieza] = [
+    ".cuenta span", "progress", ".de-quien input", ".frase", ".atras", ".saltar", ".salir", ".empieza",
   ].map((cual) => lugar.querySelector(cual));
   const microfono = new Microfono({ hercios: 24000, fiel: true });
   const yo = { abierta: false, estado: "reposo", titulo: "", pista: "", microfono, abrir, tecla };
@@ -30,26 +30,43 @@ export function crearGrabacion({ pedir, eventos, alCambiar, alSalir, alArmar }) 
     return faltan.find((i) => i >= desde) ?? faltan[0] ?? datos.frases.length;
   }
 
-  async function abrir() {
-    datos = await (await pedir("/frases")).json();
+  /** Lo que falta leer de esa voz. Sin nombre, de la que quedó a medias o de una nueva. */
+  async function traer(nombre) {
+    datos = await (await pedir("/frases", undefined, undefined, { "X-Voz": encodeURIComponent(nombre) })).json();
     hechas = new Set(datos.hechas);
+    const total = datos.frases.length;
+    cuenta.textContent = `${hechas.size} de ${total}`;
+    barra.value = hechas.size / total;
+    empieza.textContent = hechas.size ? "Seguir" : "Empezar";
+  }
+
+  async function abrir(nombre = "") {
+    await traer(nombre).catch(() => traer(""));
     nuevas = 0;
-    const total = datos.frases.length, minutos = Math.ceil(datos.segundos.reduce((suma, s) => suma + s + 2, 0) / 60);
     yo.abierta = true;
     document.body.classList.add("grabando-voz");
     lugar.hidden = false;
     paso("inicio");
-    cuenta.textContent = `${hechas.size} de ${total}`;
-    barra.value = hechas.size / total;
-    if (hechas.size) decir("reposo", "Seguimos donde quedamos", `Ya leíste ${hechas.size} de ${total} frases`);
-    else decir("reposo", "Voy a aprender tu voz", `Lees ${total} frases cortas: unos ${minutos} minutos`);
-    empieza.textContent = hechas.size === total ? "Grabar todo otra vez" : hechas.size ? "Seguir" : "Empezar";
-    empieza.focus();
+    quien.value = datos.nombre || nombre;
+    const total = datos.frases.length, minutos = Math.ceil(datos.segundos.reduce((suma, s) => suma + s + 2, 0) / 60);
+    if (hechas.size && quien.value === datos.nombre) decir("reposo", "Seguimos donde quedamos", `Ya hay ${hechas.size} de ${total} frases con la voz de ${datos.nombre}`);
+    else decir("reposo", "Voy a aprender una voz", `Son ${total} frases cortas: unos ${minutos} minutos`);
+    (quien.value ? empieza : quien).focus();
+  }
+
+  /** Antes de abrir el micrófono: de quién es, y que esa voz no esté ya completa. Así nadie graba encima de otra. */
+  async function empezar() {
+    const nombre = quien.value.trim();
+    let problema = nombre ? "" : "Escribe el nombre de quien va a leer";
+    if (nombre && nombre !== datos.nombre) await traer(nombre).catch((error) => { problema = error.message; });
+    if (!problema && hechas.size === datos.frases.length) problema = `La voz de ${datos.nombre} ya está completa. Escribe otro nombre`;
+    if (!problema) return leer();
+    decir("reposo", "Revisa el nombre", problema);
+    quien.select();
   }
 
   async function leer() {
     const esta = ++tanda;
-    if (hechas.size === datos.frases.length) hechas.clear();
     actual = siguiente(0);
     paso("leer");
     mostrar();
@@ -67,7 +84,7 @@ export function crearGrabacion({ pedir, eventos, alCambiar, alSalir, alArmar }) 
         [titulo, pista] = ["Te escucho", ""];
         if (wav === null) pista = "No te oigo. Acércate un poco al micrófono y lee la frase";
         if (!wav || cual !== actual || esta !== tanda) continue; // no habló, salió o cambió de frase con las flechas
-        const { problema } = await (await pedir("/grabacion", wav, undefined, { "X-Frase": encodeURIComponent(datos.frases[cual]) })).json();
+        const { problema } = await (await pedir("/grabacion", wav, undefined, { "X-Voz": encodeURIComponent(datos.nombre), "X-Frase": encodeURIComponent(datos.frases[cual]) })).json();
         if (cual !== actual || esta !== tanda) continue;
         if (problema) {
           [titulo, pista] = ["Otra vez", problema];
@@ -108,13 +125,15 @@ export function crearGrabacion({ pedir, eventos, alCambiar, alSalir, alArmar }) 
     if (hechas.size < datos.minimo) return cerrar(`Llevas ${hechas.size} frases. Desde ${datos.minimo} ya puedo hablar con tu voz: di «graba mi voz» y seguimos`);
     paso("armar");
     [barra.value, cuenta.textContent] = [0, "0 %"];
-    decir("pensando", "Armando tu voz", hechas.size < datos.bastante ? "Con más frases va a sonar mejor: puedes seguir otro día" : "Tarda un par de minutos");
-    for await (const { tipo, parte, texto } of eventos(await pedir("/armar", {}))) {
+    decir("pensando", `Armando la voz de ${datos.nombre}`, hechas.size < datos.bastante ? "Con más frases va a sonar mejor: puedes seguir otro día" : "Tarda un par de minutos");
+    let todas = [datos.nombre];
+    for await (const { tipo, parte, texto, voces } of eventos(await pedir("/armar", { voz: datos.nombre }))) {
       if (tipo === "error") throw new Error(texto);
       if (tipo === "avance") [barra.value, cuenta.textContent] = [parte, `${Math.round(parte * 100)} %`];
+      if (tipo === "voces") todas = voces;
     }
     cerrar();
-    alArmar();
+    alArmar(todas, datos.nombre);
   }
 
   function cerrar(mensaje = "") {
@@ -129,14 +148,16 @@ export function crearGrabacion({ pedir, eventos, alCambiar, alSalir, alArmar }) 
   }
 
   function tecla(evento) {
+    const leyendo = lugar.dataset.paso === "leer"; // al escribir el nombre, las flechas mueven el cursor
     if (evento.key === "Escape") salir.click();
-    else if (evento.key === "ArrowLeft") mover(-1);
-    else if (evento.key === "ArrowRight") mover(1);
+    else if (evento.key === "Enter" && evento.target === quien) empieza.click();
+    else if (evento.key === "ArrowLeft" && leyendo) mover(-1);
+    else if (evento.key === "ArrowRight" && leyendo) mover(1);
     else return;
     evento.preventDefault();
   }
 
-  empieza.onclick = leer;
+  empieza.onclick = empezar;
   atras.onclick = () => mover(-1);
   saltar.onclick = () => mover(1);
   salir.onclick = () => (lugar.dataset.paso === "leer" ? terminar().catch(cerrar) : cerrar());

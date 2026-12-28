@@ -1,6 +1,7 @@
 // Lo que cada persona acomoda a su gusto. Se guarda en esta PC, junto a la ventana.
 
 const $ = (id) => document.getElementById(id);
+const AGREGAR = "+"; // ninguna voz se puede llamar así
 
 export const gustos = {
   quien: "", velocidad: 0, letra: 100, pensar: false, ...JSON.parse(localStorage.gustos ?? "{}"),
@@ -18,25 +19,26 @@ export function acomodar({ velocidad = 0, letra = 0, otra = false, voz = gustos.
   $("velocidad").value = gustos.velocidad + velocidad; // el control no deja pasarse de sus límites
   $("letra").value = gustos.letra + letra;
   const quien = $("quien");
-  if (otra) quien.selectedIndex = (quien.selectedIndex + 1) % (quien.length - 1); // la última es para grabar la tuya
-  if (cual) { // la suya: con ella lista, las demás ya no hacen falta
-    quien.replaceChildren(new Option(cual), new Option("Leer más frases…", "grabar"));
-    quien.value = cual;
-  }
+  if (otra) quien.selectedIndex = (quien.selectedIndex + 1) % (quien.length - 1); // la última es para agregar una
+  if (cual) quien.value = cual;
   guardar({ voz, pensar, quien: quien.value, velocidad: Number($("velocidad").value), letra: Number($("letra").value) });
 }
 
-/** `probar()` dice una frase con la voz elegida; `olvidar()` borra lo guardado, y `grabar()` empieza a grabar la voz de la persona. */
-export function prepararAjustes({ voces }, probar, olvidar, grabar) {
-  const elegida = voces.includes(gustos.quien) ? gustos.quien : voces[0] ?? "";
-  const suya = voces.includes("Mi voz"); // como la llama el servidor
-  $("quien").append(...voces.map((nombre) => new Option(nombre)), new Option(suya ? "Leer más frases…" : "Grabar mi voz…", "grabar"));
+/** El menú de voces: las que hay y, al final, agregar otra. */
+export function ponerVoces(voces, cual = gustos.quien) {
+  const elegida = voces.includes(cual) ? cual : voces[0] ?? "";
+  $("quien").replaceChildren(...voces.map((nombre) => new Option(nombre)), new Option("Agregar una voz…", AGREGAR));
   $("quien").value = elegida;
   if (elegida) guardar({ quien: elegida });
+}
+
+/** `probar()` dice una frase con la voz elegida; `olvidar()` borra lo guardado, y `grabar()` empieza a grabar la voz de alguien. */
+export function prepararAjustes({ voces }, probar, olvidar, grabar) {
+  ponerVoces(voces);
   $("velocidad").value = gustos.velocidad;
   $("letra").value = gustos.letra;
   $("quien").onchange = () => {
-    if ($("quien").value !== "grabar") {
+    if ($("quien").value !== AGREGAR) {
       guardar({ quien: $("quien").value });
       return probar();
     }

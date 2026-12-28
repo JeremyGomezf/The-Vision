@@ -1,20 +1,60 @@
-"""Las grabaciones con que la persona le presta su voz a Vision. Se quedan en `mi-voz/`, que no se sube a Git.
+"""Las grabaciones con que cada persona le presta su voz a Vision. Se quedan en `mi-voz/`, que no se sube a Git.
 
-Cada frase son dos archivos: `007.wav`, y `007.txt` con lo que se leyó. `python -m vision.mi_voz` arma la voz con todas.
-En `mi-voz/frases.txt` van, una por línea, las que cada quien quiera sumar: lo que dice siempre suena entero, sin uniones.
+Cada voz tiene su carpeta, `mi-voz/<nombre>/`: así nadie pisa las grabaciones de otro. También puede haber una suelta en `mi-voz/`, con
+su nombre en `nombre.txt`. Cada frase son dos archivos: `007.wav`, y `007.txt` con lo que se leyó. `python -m vision.mi_voz Ana` arma
+otra vez la voz de Ana con todas. En el `frases.txt` de su carpeta van, una por línea, las que quiera sumar: lo que dice siempre suena
+entero, sin uniones.
 """
+import contextlib
 import os
+import re
 import subprocess
+import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from . import config, ejecucion, fonemas, senal, voz_propia
+from .texto import normalizar
 
 FRASES = (Path(__file__).parent / "frases.txt").read_text(encoding="utf-8").splitlines()  # van primero las que más aportan
 MINIMO, BASTANTE = 25, 40  # con cuántas ya se le entiende, y con cuántas suena bien
 TRAMO = senal.HERCIOS // 100  # se mira de a 10 milisegundos
 ORILLA = 25  # tramos que se dejan de silencio a cada lado
 POR_SONIDO = 0.075  # segundos: lo que dura un sonido, hablando normal
+# Con el nombre se crea una carpeta: solo letras, números y espacios, y ninguno de los que Windows se reserva.
+NOMBRE = re.compile(r"(?!(?:con|prn|aux|nul|com\d|lpt\d)$)[^\W_](?:[\w ]{0,18}\w)?", re.IGNORECASE)
+
+
+def voces():
+    """Las que se han grabado en esta PC, aunque sea a medias: {nombre: su carpeta}."""
+    carpetas = []
+    with contextlib.suppress(OSError):
+        carpetas = [config.MI_VOZ, *sorted(Path(otra) for otra in os.scandir(config.MI_VOZ) if otra.is_dir())]
+    return {_nombre(lugar): lugar for lugar in carpetas if (lugar / "voz.json").is_file() or any(lugar.glob("[0-9]*.wav"))}
+
+
+def _nombre(lugar):
+    if lugar != config.MI_VOZ:
+        return lugar.name
+    with contextlib.suppress(OSError):
+        return " ".join((lugar / "nombre.txt").read_text(encoding="utf-8-sig").split()) or voz_propia.NOMBRE
+    return voz_propia.NOMBRE
+
+
+def listas():
+    """Con las que ya puede hablar."""
+    return {nombre: lugar for nombre, lugar in voces().items() if (lugar / "voz.json").is_file()}
+
+
+def buscar(nombre):
+    """El nombre y la carpeta de esa voz, aunque lo escriban con otras mayúsculas. Si es nueva, dónde va a quedar."""
+    nombre = " ".join(nombre.split())
+    for otra, lugar in voces().items():
+        if normalizar(otra) == normalizar(nombre):
+            return otra, lugar
+    if not NOMBRE.fullmatch(nombre):
+        raise ValueError("Escribe solo el nombre, sin signos")
+    return nombre, config.MI_VOZ / nombre
 
 
 def duracion(frase):
@@ -22,26 +62,32 @@ def duracion(frase):
     return round(len(fonemas.sonidos(frase)) * POR_SONIDO, 1)
 
 
-def frases():
+def frases(lugar):
     """Las que hay que leer. Las propias van después de las que ya alcanzan para sonar bien."""
     try:
-        suyas = (config.MI_VOZ / "frases.txt").read_text(encoding="utf-8-sig").splitlines()
+        suyas = (lugar / "frases.txt").read_text(encoding="utf-8-sig").splitlines()
     except OSError:
         return FRASES
     suyas = [frase for frase in dict.fromkeys(map(str.strip, suyas)) if len(fonemas.sonidos(frase)) > 3 and frase not in FRASES]
     return [*FRASES[:BASTANTE], *suyas, *FRASES[BASTANTE:]]
 
 
-def grabadas():
+def grabadas(lugar):
     """Lo que ya leyó: {frase: su grabación}."""
-    parejas = ((ruta.with_suffix(".txt"), ruta) for ruta in sorted(config.MI_VOZ.glob("[0-9]*.wav")))
+    parejas = ((ruta.with_suffix(".txt"), ruta) for ruta in sorted(lugar.glob("[0-9]*.wav")))
     return {texto.read_text(encoding="utf-8").strip(): ruta for texto, ruta in parejas if texto.is_file()}
 
 
-def estado():
-    hechas, todas = grabadas(), frases()
+def estado(nombre=""):
+    """Lo que falta leer de esa voz. Sin nombre: de la que quedó a medias o, si no hay ninguna, de una nueva."""
+    if nombre:
+        nombre, lugar = buscar(nombre)
+    else:
+        a_medias = ((otra, lugar) for otra, lugar in voces().items() if not grabadas(lugar).keys() >= set(frases(lugar)))
+        nombre, lugar = next(a_medias, ("", None))
+    hechas, todas = (grabadas(lugar), frases(lugar)) if lugar else ({}, FRASES)
     return {
-        "frases": todas, "segundos": [duracion(frase) for frase in todas],
+        "nombre": nombre, "frases": todas, "segundos": [duracion(frase) for frase in todas],
         "hechas": [n for n, frase in enumerate(todas) if frase in hechas], "minimo": MINIMO, "bastante": BASTANTE,
     }
 
@@ -72,29 +118,31 @@ def revisar(muestras, frase):
     return "", max(0, suena[0] - ORILLA) * TRAMO, (suena[-1] + 1 + ORILLA) * TRAMO
 
 
-def guardar(frase, datos):
+def guardar(nombre, frase, datos):
     """Guarda la grabación de una frase si sirve. Si no, devuelve por qué, para que la repita."""
-    if frase not in frases():
+    _, lugar = buscar(nombre)
+    if frase not in frases(lugar):
         raise ValueError(f"no te pedí leer «{frase}»")
     muestras = senal.leer(datos)
     problema, desde, hasta = revisar(muestras, frase)
     if problema:
         return problema
-    config.MI_VOZ.mkdir(exist_ok=True)
-    if not (ruta := grabadas().get(frase)):
-        ultima = max((int(otra.stem) for otra in config.MI_VOZ.glob("[0-9]*.wav")), default=0)
-        ruta = config.MI_VOZ / f"{ultima + 1:03}.wav"
+    lugar.mkdir(parents=True, exist_ok=True)
+    if not (ruta := grabadas(lugar).get(frase)):
+        ultima = max((int(otra.stem) for otra in lugar.glob("[0-9]*.wav")), default=0)
+        ruta = lugar / f"{ultima + 1:03}.wav"
     ruta.write_bytes(senal.escribir(muestras[desde:hasta]))
     ruta.with_suffix(".txt").write_text(frase, encoding="utf-8")
     return ""
 
 
-def armar():
-    """Arma la voz en un programa aparte, para que la ventana siga respondiendo. Va diciendo cuánto lleva, de 0 a 1."""
+def armar(nombre):
+    """Arma esa voz en un programa aparte, para que la ventana siga respondiendo. Va diciendo cuánto lleva, de 0 a 1."""
+    _, lugar = buscar(nombre)
     lento = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
     with subprocess.Popen(
         [ejecucion.PYTHON, "-m", "vision.mi_voz"], cwd=config.RAIZ, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-        env=os.environ | {"VISION_MI_VOZ": str(config.MI_VOZ)}, creationflags=ejecucion.SIN_VENTANA | lento,
+        env=os.environ | {"VISION_MI_VOZ": str(lugar)}, creationflags=ejecucion.SIN_VENTANA | lento,
     ) as proceso:
         try:
             yield from map(float, proceso.stdout)
@@ -102,21 +150,22 @@ def armar():
             if proceso.poll() is None and proceso.stdout.read(1):  # cerraron la ventana a la mitad
                 proceso.kill()
     if proceso.returncode:
-        raise ValueError("No pude armar tu voz con estas grabaciones")
+        raise ValueError("No pude armar la voz con estas grabaciones")
 
 
 def _medir(ruta):
     return voz_propia.preparar(ruta.with_suffix(".txt").read_text(encoding="utf-8").strip(), ruta.read_bytes())
 
 
-def main():
-    rutas, tomas = list(grabadas().values()), []
+def main(nombre=""):
+    lugar = buscar(nombre)[1] if nombre else config.MI_VOZ
+    rutas, tomas = list(grabadas(lugar).values()), []
     with ProcessPoolExecutor(max(1, min(4, (os.cpu_count() or 2) // 2))) as equipo:
         for toma in equipo.map(_medir, rutas):
             tomas.append(toma)
             print(0.4 * len(tomas) / len(rutas), flush=True)
-    voz_propia.guardar(config.MI_VOZ, *voz_propia.armar(tomas, lambda parte: print(0.4 + 0.6 * parte, flush=True)))
+    voz_propia.guardar(lugar, *voz_propia.armar(tomas, lambda parte: print(0.4 + 0.6 * parte, flush=True)))
 
 
 if __name__ == "__main__":
-    main()
+    main(*sys.argv[1:2])

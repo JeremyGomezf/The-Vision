@@ -1,4 +1,4 @@
-import { acomodar, guardar, gustos, prepararAjustes } from "./ajustes.js";
+import { acomodar, guardar, gustos, ponerVoces, prepararAjustes } from "./ajustes.js";
 import { ZONAS, llenar, olvidarUsos } from "./bandeja.js";
 import { colorear, copiar, escribir } from "./escrito.js";
 import { flotar, sePuedeFlotar } from "./flotante.js";
@@ -35,19 +35,18 @@ async function pedir(ruta, datos, señal, cabeceras) {
 
 // --- Qué está pasando
 
-const MI_VOZ = "Mi voz"; // como la llama el servidor
 const microfono = new Microfono();
 const altavoz = new Altavoz(
-  async (texto) => (await pedir("/voz", { texto, voz: gustos.quien, velocidad: gustos.velocidad })).arrayBuffer(),
+  async (texto, voz = gustos.quien) => (await pedir("/voz", { texto, voz, velocidad: gustos.velocidad })).arrayBuffer(),
   () => { callado = performance.now(); refrescar(); },
-  () => gustos.quien === MI_VOZ,
+  () => grabadas,
 );
 let despierta = false, cargando = false, turno = null, permiso = null, entendiendo = false, aviso = "";
 let haciendo = "", trabajando = false, inicio = 0; // en qué va el pedido, si ya usó algo de la PC y desde cuándo
 let grupo = "", señalado = ""; // las neuronas que se encargan de este pedido, y las del rótulo que tiene el cursor encima
 let zona = "", repetidos = []; // la zona que eligió al empezar, y lo que suele pedir
 let grabando = ""; // «activa» cuando le estás hablando; «espera» en manos libres, hasta oír su nombre
-let hayVoz = true, libres = false, ultimo = "";
+let hayVoz = true, grabadas = false, libres = false, ultimo = ""; // si hay voces grabadas, las de Windows no hacen falta
 let callado = -1e9; // cuándo terminó de sonar la última frase
 let sobre = 0; // hasta cuándo mostrar que se puede soltar el archivo que están arrastrando
 
@@ -59,20 +58,23 @@ const grabacion = crearGrabacion({
     if (mensaje) avisar(mensaje instanceof DOMException ? porQueNoOye(mensaje) : mensaje.message ?? mensaje);
     else refrescar();
   },
-  alArmar: () => {
-    hayVoz = true;
-    acomodar({ quien: MI_VOZ, voz: true });
-    altavoz.decir("Listo, ya hablo con tu voz. ¿Qué tal sueno?");
-    refrescar();
+  alArmar: (voces, nombre) => {
+    const otra = grabadas && gustos.quien !== nombre; // la voz que ya usaba sigue siendo la suya: la nueva solo da una muestra
+    hayVoz = grabadas = true;
+    ponerVoces(voces, otra ? gustos.quien : nombre);
+    guardar({ voz: true });
+    altavoz.decir(otra ? `Listo, así sueno con la voz de ${nombre}.` : "Listo, ya hablo con tu voz. ¿Qué tal sueno?", nombre);
+    if (otra) avisar(`Ya tengo la voz de ${nombre}. Para usarla, elígela en Ajustes`, 15); // se lee al terminar la muestra
+    else refrescar();
   },
 });
 
-function grabarMiVoz() {
+function grabarVoz(nombre) {
   if (libres) $("libres").click(); // un solo micrófono a la vez
   microfono.cancelar();
   detener();
   document.body.classList.remove("con-charla");
-  grabacion.abrir().catch((error) => avisar(error.message));
+  grabacion.abrir(nombre).catch((error) => avisar(error.message));
 }
 
 function nivel() {
@@ -154,11 +156,11 @@ function tiempo() {
 
 const ocupada = () => Boolean(turno || altavoz.hablando || entendiendo);
 
-function avisar(texto) {
+function avisar(texto, segundos = 7) {
   aviso = texto;
   refrescar();
   clearTimeout(avisar.reloj);
-  avisar.reloj = setTimeout(() => { aviso = ""; refrescar(); }, 7000);
+  avisar.reloj = setTimeout(() => { aviso = ""; refrescar(); }, segundos * 1000);
 }
 
 // --- La conversación
@@ -308,7 +310,7 @@ async function preguntar(texto, documentos) {
       } else if (evento.tipo === "olvidado") {
         sinRastro();
       } else if (evento.tipo === "grabar") {
-        porGrabar = true;
+        porGrabar = evento;
       } else if (evento.tipo === "modelo") {
         haciendo = "";
       } else if (evento.tipo === "error") {
@@ -326,7 +328,7 @@ async function preguntar(texto, documentos) {
   charla.querySelector(".actual")?.classList.remove("actual");
   if (turno === este) turno = null;
   refrescar();
-  if (porGrabar) grabarMiVoz();
+  if (porGrabar) grabarVoz(porGrabar.nombre);
 }
 
 /** Lo que suele venir después, a un clic. Desaparece con el siguiente pedido. */
@@ -708,12 +710,13 @@ addEventListener("click", (evento) => { if (evento.detail) evento.target.closest
 async function despertar() {
   const datos = await (await pedir("/estado")).json();
   hayVoz = datos.voces.length > 0;
+  grabadas = datos.grabadas;
   $("seguir").hidden = !datos.anterior;
   $("agenda").textContent = datos.agenda.length ? `Me pediste recordar: ${datos.agenda.join("; ")}` : "";
   prepararAjustes(datos, () => { altavoz.callar(); altavoz.decir("Así sueno. ¿Qué te parece?"); }, () => {
     nueva();
     ordenar("/olvidar").then(() => { sinRastro(); avisar("Borré el historial, tus notas y lo que busqué"); });
-  }, grabarMiVoz);
+  }, () => grabarVoz());
   repetidos = datos.repetidos;
   despierta = true;
   elegirZona("");

@@ -157,7 +157,7 @@ export class Altavoz {
   #tanda = 0; // cambia al callarse: lo que se pidió antes ya no suena
   #muestras = new Float32Array(512);
 
-  /** `pedirAudio(texto)` devuelve un WAV; `alTerminar` se llama cuando ya no queda nada por decir. Si es `natural()`, suena sin eco. */
+  /** `pedirAudio(texto, voz)` devuelve un WAV; `alTerminar` se llama cuando ya no queda nada por decir. Si es `natural()`, suena sin eco. */
   constructor(pedirAudio, alTerminar, natural = () => false) {
     Object.assign(this, { pedirAudio, alTerminar, natural });
   }
@@ -210,9 +210,9 @@ export class Altavoz {
   }
 
   /** Pide el audio enseguida, aunque todavía esté sonando la frase anterior: así no hay pausas entre frases. */
-  decir(texto) {
+  decir(texto, voz) {
     if (!this.#contexto) this.#preparar();
-    const audio = this.pedirAudio(texto).then((wav) => this.#contexto.decodeAudioData(wav));
+    const audio = this.pedirAudio(texto, voz).then((wav) => this.#contexto.decodeAudioData(wav));
     audio.catch(() => {}); // se atiende al llegar su turno
     this.#cola.push(audio);
     if (!this.#sonando) this.#seguir(this.#tanda);

@@ -83,7 +83,26 @@ class VozDelSistema(unittest.TestCase):
         with patch.object(sys, "platform", "linux"), self.assertRaisesRegex(voz.ErrorVoz, "Windows"):
             voz.Voz().preparar()
 
-    def test_si_grabo_la_suya_no_hay_otra(self):
+    def test_habla_con_la_voz_que_se_elija(self):
+        with tempfile.TemporaryDirectory() as carpeta, patch.object(config, "MI_VOZ", Path(carpeta)), patch.object(voz.Voz, "_abrir") as abrir:
+            for nombre in "Ana", "Luis":
+                (Path(carpeta) / nombre).mkdir()
+                (Path(carpeta) / nombre / "voz.json").write_text("{}", encoding="utf-8")
+            dicen = {nombre: Mock(**{"decir.return_value": array("h", [1] * 100)}) for nombre in ("Ana", "Luis")}
+            esta = voz.Voz()
+            with patch.object(voz_propia, "abrir", side_effect=lambda lugar: dicen[lugar.name]):
+                self.assertEqual(esta.preparar(), ["Ana", "Luis"])
+                for pedida, habla in ("Luis", "Luis"), ("Ana", "Ana"), ("Raul", "Ana"), ("", "Ana"):
+                    with self.subTest(pedida):
+                        esta.sintetizar(f"Hola, {pedida}.", pedida)
+                        dicen[habla].decir.assert_called_with(f"Hola, {pedida}.", 0)
+            os.utime(Path(carpeta) / "Luis" / "voz.json", (1, 1))
+            with patch.object(voz_propia, "abrir", side_effect=ValueError):  # la de Luis se dañó: habla con la que sirve
+                esta.sintetizar("Hola.", "Luis")
+            dicen["Ana"].decir.assert_called_with("Hola.", 0)
+            abrir.assert_not_called()
+
+    def test_si_hay_una_grabada_no_ofrece_las_de_windows(self):
         with tempfile.TemporaryDirectory() as carpeta, patch.object(config, "MI_VOZ", Path(carpeta)), patch.object(voz.Voz, "_abrir") as abrir:
             esta, suya = voz.Voz(), Mock(**{"decir.return_value": array("h", [1] * 100)})
             esta._voces = {"Raul": 0, "Sabina": 1}
