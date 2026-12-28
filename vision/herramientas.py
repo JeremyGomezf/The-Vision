@@ -15,7 +15,7 @@ from datetime import datetime
 from itertools import islice
 from pathlib import Path
 
-from . import computadora, config, diapositivas, ejecucion, excel, internet, lector, oficina, word
+from . import buscador, computadora, config, diapositivas, ejecucion, excel, internet, lector, oficina, rastreador, word
 from .calculadora import calcular
 from .formulas import en_simbolos
 from .lector import leer_texto
@@ -455,14 +455,14 @@ HERRAMIENTAS = {
         restaurar, "Devuelve un archivo a como estaba antes del último cambio, o recupera uno borrado",
         _ARCHIVO, pide_permiso=True),
     "ejecutar_python": Herramienta(ejecutar_python, "Ejecuta un archivo .py", _ARCHIVO, pide_permiso=True),
-    "buscar_en_wikipedia": Herramienta(
-        internet.buscar, "Busca en Wikipedia, por internet, lo que no sabes o quizá cambió",
-        {"texto": "pocas palabras, como presidente de Ecuador"}, pide_permiso=True),
+    "buscar_en_internet": Herramienta(
+        buscador.buscar, "Busca en internet lo que no sabes o quizá cambió, y dice qué cuentan varias páginas",
+        {"texto": "la pregunta, como ¿quién es el presidente de Ecuador?"}, pide_permiso=True),
     "leer_pagina": Herramienta(
         internet.leer, "Lee una página web que dio el usuario o que ya encontraste",
         {"direccion": "completa, como https://es.wikipedia.org/wiki/Quito", "dato": "qué se busca en ella"}, ("dato",), pide_permiso=True),
 }
-DE_INTERNET = {"buscar_en_wikipedia", "leer_pagina"}
+DE_INTERNET = {"buscar_en_internet", "leer_pagina"}
 if sys.platform == "win32":
     HERRAMIENTAS |= {
         "abrir": Herramienta(
@@ -518,7 +518,7 @@ EN_PALABRAS = {
     "abrir": "abrir {nombre}",
     "ventana": "{accion} {nombre}",
     "energia": "{accion} la PC",
-    "buscar_en_wikipedia": "buscar «{texto}» en Wikipedia",
+    "buscar_en_internet": "buscar «{texto}» en internet",
     "leer_pagina": "entrar a {direccion}",
     "probar_con_ejemplos": "probarlo con estos ejemplos",
     "volver_a_la_version_anterior": "devolver {archivo} a como estaba",
@@ -548,7 +548,7 @@ HECHO = {
     "leer": "leí {archivo}",
     "buscar": "busqué «{texto}»",
     "ejecutar_python": "ejecuté {archivo}",
-    "buscar_en_wikipedia": "busqué «{texto}» en Wikipedia",
+    "buscar_en_internet": "busqué «{texto}» en internet",
     "leer_pagina": "leí {direccion}",
     "hora_en": "miré la hora de {zona}",
     "estado_pc": "miré cómo está la PC",
@@ -620,8 +620,10 @@ def detallar(nombre, argumentos):
         codigo = leer_texto(ruta)[0]
         detalle["código"] = "\n" + visible(codigo)
         detalle.update(advertencia(codigo, ruta.parent))
-    elif nombre == "buscar_en_wikipedia":
-        detalle["sale de tu PC"] = f"solo ese texto, hacia {internet.WIKIPEDIA}"
+    elif nombre == "buscar_en_internet":
+        detalle["sale de tu PC"] = "solo esas palabras, hacia Wikipedia. En las demás páginas solo entro a leer"
+        if rastreador.falta():
+            detalle["la primera vez"] = f"bajo además la lista de páginas de {len(rastreador.sitios())} sitios, para encontrar mejor: 60 MB en tu disco"
     elif nombre == "leer_pagina":
         detalle = {"direccion": internet.revisar(argumentos["direccion"])}  # tal como se va a pedir
     elif nombre == "abrir":

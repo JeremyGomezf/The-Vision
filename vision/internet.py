@@ -1,4 +1,4 @@
-"""Lo único de The Vision que sale a internet: buscar en Wikipedia y leer una página, siempre con permiso.
+"""Lo único de The Vision que sale a internet: pedir páginas y leerlas, siempre con permiso. Qué pedir lo decide `buscador.py`.
 
 Solo pide páginas `https` públicas, sin cookies ni cuentas, y nunca una dirección que haya armado el modelo: tiene que
 haberla escrito la persona o venir en algo que ya se leyó. Así una página no puede pedirle que mande tus notas en una
@@ -11,18 +11,23 @@ import json
 import re
 import socket
 import ssl
+import threading
 import time
+import zlib
 from functools import lru_cache
+from html import unescape
 from html.parser import HTMLParser
 from urllib.parse import quote, unquote, urlencode, urljoin, urlsplit
 
+from . import config
 from .texto import normalizar
 
 WIKIPEDIA = "https://es.wikipedia.org"
-# Sin nombres ni correos: no dice quién eres.
-CABECERAS = {"User-Agent": "asistente-local/1.0", "Accept-Encoding": "identity", "Accept-Language": "es"}
+# Sin nombres ni correos: no dice quién eres. A Wikipedia se le puede dar un contacto: ver `config.CONTACTO`.
+CABECERAS = {"User-Agent": "asistente-local/1.0", "Accept-Encoding": "gzip", "Accept-Language": "es"}
 ESPERA = 15  # segundos en total por página
-MAX_BYTES = 3_000_000
+MAX_BYTES = 3_000_000  # lo que se baja…
+MAX_ABIERTO = 40_000_000  # …y lo que puede ocupar al descomprimirlo: un archivo hecho a propósito llenaría la memoria
 MAX_LETRAS = 6000  # lo mismo que al leer un archivo, para no llenar el contexto del modelo
 MAX_SALTOS = 3
 MAX_ENLACES = 12
@@ -31,6 +36,17 @@ SIN_CONEXION = (
     "no hay internet, o esa página no existe\nContesta con lo que ya sabes y con los documentos que tengas, y di que no pudiste buscarlo."
 )
 DIRECCION = re.compile(r"https://[^\s<>\"'«»]+", re.IGNORECASE)
+
+
+class Despacio(ValueError):
+    """Un sitio pidió que no se le pregunte más por un rato."""
+
+    def __init__(self, segundos):
+        super().__init__("esa página pide que espere un poco antes de volver a entrar")
+        self.segundos = segundos
+
+
+_hasta = {}  # de cada sitio que lo pidió, hasta cuándo hay que esperar
 
 
 # --- Pedir una página
@@ -57,10 +73,14 @@ class _Conexion(http.client.HTTPSConnection):
         self.sock = _certificados().wrap_socket(conexion, server_hostname=self.host)
 
 
-@lru_cache
 def _certificados():
-    """Leer los de Windows tarda un segundo: se hace una sola vez."""
-    return ssl.create_default_context()
+    """Leer los de Windows tarda un segundo: se hace una sola vez, aunque varias páginas los necesiten al mismo tiempo."""
+    with _DE_UNO_EN_UNO:
+        return _leer_certificados()
+
+
+_DE_UNO_EN_UNO = threading.Lock()
+_leer_certificados = lru_cache(ssl.create_default_context)
 
 
 def _publica(ip):
@@ -86,12 +106,12 @@ def revisar(direccion):
     return f"https://{anfitrion}{ruta}{pregunta}"
 
 
-def _pedir(direccion):
+def _pedir(direccion, espera=ESPERA):
     """Devuelve (código, cabeceras, contenido)."""
-    partes, limite = urlsplit(direccion), time.monotonic() + ESPERA
-    conexion = _Conexion(partes.hostname, timeout=ESPERA, context=_certificados())
+    partes, limite = urlsplit(direccion), time.monotonic() + espera
+    conexion = _Conexion(partes.hostname, timeout=espera, context=_certificados())
     try:
-        conexion.request("GET", direccion.partition(partes.hostname)[2], headers=CABECERAS)
+        conexion.request("GET", direccion.partition(partes.hostname)[2], headers=_cabeceras(partes.hostname))
         respuesta, datos = conexion.getresponse(), b""
         while pedazo := respuesta.read1(65536):
             datos += pedazo
@@ -99,7 +119,7 @@ def _pedir(direccion):
                 raise ValueError("esa página pesa demasiado")
             if time.monotonic() > limite:
                 raise ValueError("esa página tarda demasiado")
-        return respuesta.status, respuesta.headers, datos
+        return respuesta.status, respuesta.headers, _abrir(datos)
     except ssl.SSLError as error:
         raise ValueError("esa página no es segura: su certificado no vale") from error
     except TimeoutError as error:
@@ -110,17 +130,41 @@ def _pedir(direccion):
         conexion.close()
 
 
-def _traer(direccion):
+def _cabeceras(sitio):
+    if config.CONTACTO and sitio.endswith(".wikipedia.org"):
+        return CABECERAS | {"User-Agent": f"{CABECERAS['User-Agent']} ({config.CONTACTO})"}
+    return CABECERAS
+
+
+def _abrir(datos):
+    """Muchos mandan las páginas comprimidas: pesan la quinta parte."""
+    if not datos.startswith(b"\x1f\x8b"):
+        return datos
+    try:
+        abierto = zlib.decompressobj(zlib.MAX_WBITS | 16).decompress(datos, MAX_ABIERTO + 1)
+    except zlib.error as error:
+        raise ValueError("esa página llegó dañada") from error
+    if len(abierto) > MAX_ABIERTO:
+        raise ValueError("esa página pesa demasiado")
+    return abierto
+
+
+def _traer(direccion, espera=ESPERA):
     """Devuelve (dirección donde terminó, cabeceras, contenido). Si lleva a otro sitio no lo sigue: eso es otro permiso."""
     for _ in range(MAX_SALTOS):
-        codigo, cabeceras, datos = _pedir(direccion)
+        if (falta := _hasta.get(_sitio(direccion), 0) - time.monotonic()) > 0:
+            raise Despacio(falta)
+        codigo, cabeceras, datos = _pedir(direccion, espera)
         if codigo in (301, 302, 303, 307, 308) and (nueva := cabeceras.get("Location")):
             nueva = revisar(urljoin(direccion, nueva))
             if _sitio(nueva) != _sitio(direccion):
                 raise ValueError(f"esa página lleva a otra: {nueva}")
             direccion = nueva
         elif codigo == 429:
-            raise ValueError("esa página pide que espere un poco antes de volver a entrar")
+            segundos = cabeceras.get("Retry-After", "")
+            segundos = int(segundos) if segundos.isdecimal() else 5
+            _hasta[_sitio(direccion)] = time.monotonic() + segundos
+            raise Despacio(segundos)
         elif codigo != 200:
             raise ValueError(f"esa página no se puede leer: contestó {codigo}")
         else:
@@ -142,8 +186,10 @@ _RENGLON = {
     "figcaption", "pre", "h1", "h2", "h3", "h4", "h5", "h6",
 }
 _ESCONDIDO = re.compile(r"display:none|visibility:hidden|(?:font-size|opacity):0(?:px)?(?:$|;)")
-# De Wikipedia: los números de las notas, «editar», y los cuadros de enlaces del final.
-_ADORNO = {"reference", "mw-editsection", "navbox", "metadata", "noprint", "mw-references-wrap", "references", "toc", "sidebar"}
+# De Wikipedia: los números de las notas, «editar», los otros idiomas y los cuadros de enlaces del final.
+_ADORNO = {
+    "reference", "printfooter", "mw-editsection", "navbox", "metadata", "noprint", "mw-references-wrap", "references", "toc", "sidebar", "mw-portlet", "after-portlet",
+}
 
 
 class _Pagina(HTMLParser):
@@ -158,13 +204,14 @@ class _Pagina(HTMLParser):
         self._enlace = None
         self._puntos = []  # de cada renglón de lista abierto: [letras, cuántas son de un enlace]
         self._en_titulo = False
+        self._ficha = None  # cuántas etiquetas había al abrir el cuadro de datos de un artículo de Wikipedia
 
     def handle_starttag(self, etiqueta, atributos):
         datos = {clave: valor or "" for clave, valor in atributos}
         if etiqueta == "title" and not self.titulo:
             self._en_titulo = True
         if etiqueta == "br":
-            self._poner("\n")
+            self._saltar()
         if etiqueta in _SIN_CIERRE:
             return
         esconde = (
@@ -173,14 +220,16 @@ class _Pagina(HTMLParser):
         )
         if etiqueta in ("p", "li", "tr", "td", "th", "dt", "dd", "option"):  # muchas páginas no los cierran
             self._cerrar_anterior(etiqueta)
+        if etiqueta == "table" and "infobox" in datos.get("class", "") and self._ficha is None:
+            self._ficha = len(self._abiertas)
         self._abiertas.append([etiqueta, esconde])
         if etiqueta in _RENGLON:
-            self._poner("\n")
+            self._saltar()
         if re.fullmatch(r"h[1-6]", etiqueta):
             self._poner(f"\n{'#' * int(etiqueta[1])} ")
         elif etiqueta == "li":
             self._puntos.append([0, 0])
-            self._poner("- ")
+            self._poner("" if self._en_casilla() else "- ")
         elif etiqueta == "pre":
             self._poner("```\n")
         elif etiqueta == "a" and datos.get("href"):
@@ -199,11 +248,13 @@ class _Pagina(HTMLParser):
             self._poner(" | ")
         elif etiqueta == "li" and self._puntos:
             letras, enlazadas = self._puntos.pop()
-            self._poner(_SOLO_ENLACE * (letras == enlazadas))
+            self._poner(_SOLO_ENLACE * (letras == enlazadas and not self._en_casilla()))
         while self._abiertas.pop()[0] != etiqueta:  # lo que se quedó abierto dentro
             pass
+        if self._ficha is not None and len(self._abiertas) <= self._ficha:
+            self._ficha = None
         if etiqueta in _RENGLON:
-            self._poner("\n")
+            self._saltar()
 
     def handle_data(self, texto):
         if self._en_titulo:
@@ -227,6 +278,13 @@ class _Pagina(HTMLParser):
             if abierta not in ("p", "span", "a", "b", "i", "em", "strong", "td", "th"):
                 return None
         return None
+
+    def _saltar(self):
+        """Cambia de renglón. En una casilla de la ficha no: «Dirección | James Cameron» es un solo dato."""
+        self._poner("; " if self._en_casilla() else "\n")
+
+    def _en_casilla(self):
+        return self._ficha is not None and any(abierta in ("td", "th") for abierta, _ in self._abiertas[self._ficha :])
 
     def _dentro(self, *etiquetas):
         return any(abierta in etiquetas for abierta, _ in self._abiertas)
@@ -266,9 +324,16 @@ def _juntar(pedazos):
     partes = re.split(r"(```\n.*?\n```)", re.sub("[\u200b\u00ad\ufeff]", "", "".join(pedazos)).replace("\xa0", " "), flags=re.DOTALL)
     partes[1::2] = [f"{codigo[:-3].rstrip()}\n```" for codigo in partes[1::2]]
     for i in range(0, len(partes), 2):
-        renglones = _sin_menus([re.sub(r"[ \t]+", " ", renglon).strip(" |¶").replace(" | | ", " | ") for renglon in partes[i].split("\n")])
+        renglones = _sin_menus([_limpio(renglon) for renglon in partes[i].split("\n")])
         partes[i] = _SEGUIDOS.sub(lambda renglon: f"{renglon[1] or renglon[2]}\n", "\n".join("" if re.fullmatch(r"-|#+", renglon) else renglon for renglon in renglones))
     return re.sub(r"\n{3,}", "\n\n", "".join(partes)).strip()
+
+
+def _limpio(renglon):
+    renglon = re.sub(r"[ \t]+", " ", renglon)
+    if ";" in renglon:  # las casillas de una ficha que venían en varios renglones
+        renglon = re.sub(r" ?\| ?;| ;(?= \|)|;(?= ?\|)", " |", re.sub(r"(?: ?;)+(?= |$)", ";", renglon))
+    return re.sub(r" \|(?: \|)+ ", " | ", re.sub(r" +", " ", renglon)).strip(" |¶;")
 
 
 def _sin_menus(renglones):
@@ -297,34 +362,51 @@ def _letras(datos, cabeceras):
 # --- Lo que usa el agente
 
 
-def buscar(texto):
-    """Los tres artículos que mejor coinciden, con el comienzo de cada uno: casi siempre basta para contestar."""
-    if not (texto := " ".join(texto.split())[:200]):
-        raise ValueError("falta decir qué hay que buscar")
+def articulos(texto, nombres=(), idioma="es", cuantos=5, espera=ESPERA):
+    """Lo que encuentra Wikipedia: ([(título, dirección, dónde coincide, si se llama así)], cómo se escribe, si parece un error).
+
+    `nombres` son los que podría tener el artículo, y se miran aunque la búsqueda no los traiga.
+    """
+    escrito = {
+        forma for uno in nombres or (texto,)  # «gta 6» es «GTA 6»
+        for forma in (uno, uno.title(), " ".join(p.upper() if len(p) < 4 else p.capitalize() for p in uno.split()))
+    }
     datos = urlencode({
-        "action": "query", "format": "json", "formatversion": 2, "generator": "search", "gsrsearch": texto, "gsrlimit": 3,
-        "prop": "extracts|info", "exintro": 1, "explaintext": 1, "exlimit": 3, "inprop": "url",
+        "action": "query", "format": "json", "formatversion": 2, "list": "search", "srsearch": texto, "srlimit": cuantos,
+        "srinfo": "suggestion", "srprop": "snippet", "titles": "|".join(uno for uno in escrito if "|" not in uno), "redirects": 1,
+        "prop": "pageprops", "ppprop": "disambiguation",  # «Bombilla» solo lleva a otras: no sirve para leer
     })
-    _, _, cuerpo = _traer(f"{WIKIPEDIA}/w/api.php?{datos}")
+    sitio = f"https://{idioma}.wikipedia.org"
+    _, cabeceras, cuerpo = _traer(f"{sitio}/w/api.php?{datos}", espera)
     try:
-        hallados = sorted(json.loads(cuerpo).get("query", {}).get("pages", []), key=lambda pagina: pagina["index"])
-        articulos = [(pagina["title"], revisar(pagina["fullurl"]), pagina.get("extract", "").strip()) for pagina in hallados]
+        respuesta = json.loads(_letras(cuerpo, cabeceras))["query"]
+        iguales = [uno for uno in respuesta.get("pages", ()) if uno.get("pageid")]
+        no_sirven = {uno["title"] for uno in iguales if uno.get("pageprops")}
+        hallados = {uno["title"]: ("", True) for uno in iguales if uno["title"] not in no_sirven}
+        for uno in respuesta["search"]:
+            if uno["title"] not in no_sirven:
+                hallados[uno["title"]] = unescape(re.sub("<[^>]+>", "", uno.get("snippet", ""))), uno["title"] in hallados
+        return [
+            (titulo, revisar(f"{sitio}/wiki/{quote(titulo.replace(' ', '_'), safe='()!,:')}"), coincide, exacto)
+            for titulo, (coincide, exacto) in hallados.items()
+        ], (respuesta.get("searchinfo") or {}).get("suggestion", "")
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise ValueError("Wikipedia contestó algo que no entiendo") from error
-    if not articulos:
-        return f"Wikipedia no tiene nada sobre «{texto}»"
-    cabe = MAX_LETRAS // len(articulos)
-    return "\n\n".join(f"{titulo}\n{direccion}\n{_recortar(comienzo, cabe) or '(sin resumen)'}" for titulo, direccion, comienzo in articulos)
 
 
-def leer(direccion, dato=""):
-    """El texto de una página. Si es larga, el comienzo y los párrafos que hablan de `dato`."""
-    direccion = revisar(direccion)
-    final, cabeceras, cuerpo = _traer(direccion)
+def bajar(direccion, espera=ESPERA):
+    """Lo que hay en una dirección, tal como viene: el mapa de un sitio, sus titulares o los datos de un servicio."""
+    _, cabeceras, cuerpo = _traer(revisar(direccion), espera)
+    return _letras(cuerpo, cabeceras)
+
+
+def texto_de(direccion, espera=ESPERA):
+    """(título, texto, enlaces) de una página."""
+    final, cabeceras, cuerpo = _traer(revisar(direccion), espera)
     tipo = cabeceras.get_content_type()
     if tipo not in ("text/html", "application/xhtml+xml", "text/plain"):
         raise ValueError(f"eso no es una página para leer, es {tipo}")
-    texto, titulo, enlaces = _letras(cuerpo, cabeceras), "", {}
+    texto, titulo, enlaces = _letras(cuerpo[:MAX_BYTES * 2], cabeceras), "", {}
     if tipo != "text/plain":
         pagina = _Pagina(final)
         pagina.feed(texto)
@@ -332,6 +414,12 @@ def leer(direccion, dato=""):
         texto, titulo, enlaces = pagina.texto(), " ".join(pagina.titulo.split()), pagina.enlaces
     if not texto.strip():
         raise ValueError("esa página no tiene texto: quizá solo funciona en un navegador")
+    return titulo, texto, enlaces
+
+
+def leer(direccion, dato=""):
+    """El texto de una página. Si es larga, el comienzo y los párrafos que hablan de `dato`."""
+    titulo, texto, enlaces = texto_de(direccion)
     partes = [titulo, _lo_que_importa(texto, dato)]
     if elegidos := _enlaces_utiles(enlaces, dato):
         partes.append("Enlaces de la página:\n" + "\n".join(f"- {nombre}: {lleva}" for lleva, nombre in elegidos))

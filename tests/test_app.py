@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 from urllib.parse import quote
 
 from apoyo import ConCarpeta, sin_apertura
-from vision import agente, app, certeza, computadora, config, lector, motor, oido, ollama, programador, tablas
+from vision import agente, app, averiguar, certeza, computadora, config, lector, motor, oido, ollama, programador, tablas
 from vision.memoria import Memoria
 from vision.texto import normalizar, palabras
 from vision.voz import ErrorVoz
@@ -23,10 +23,6 @@ def escribe(archivo, contenido="hola"):
     ]}
 
 
-def busca(texto):
-    return {"content": "", "tool_calls": [{"function": {"name": "buscar_en_wikipedia", "arguments": {"texto": texto}}}]}
-
-
 class Modelo:
     """Hace de Ollama: contesta lo que se le indicó, pedazo a pedazo."""
 
@@ -35,7 +31,7 @@ class Modelo:
         self.recibido, self.con_herramientas = [], []
 
     def __call__(self, modelo, mensajes, herramientas=None, al_token=None, pensar=None, **opciones):
-        self.recibido.append(sin_apertura(mensajes) if herramientas else list(mensajes))
+        self.recibido.append(sin_apertura(mensajes))
         self.con_herramientas.append(bool(herramientas))
         self.pensar = pensar
         respuesta = self.respuestas.pop(0)
@@ -254,7 +250,7 @@ class Conversar(Ventana):
     def test_ordenes(self):
         self.assertEqual(de("texto", self.mandar("/recordar uso Godot")), ["Anotado: uso Godot."])
         self.mandar("¿Cómo va mi juego?", "Bien.")
-        self.assertIn("uso Godot", self.modelo.recibido[0][0]["content"])
+        self.assertIn("uso Godot", self.modelo.recibido[0][-1]["content"])
         self.assertEqual(de("texto", self.mandar("/indexar")), ["Listo: 0 fragmentos."])
         self.assertIn("No conozco", "".join(de("texto", self.mandar("/volar"))))
         self.assertIn("/programar", "".join(de("texto", self.mandar("/ayuda"))))
@@ -293,49 +289,40 @@ class Conversar(Ventana):
         for pregunta in "¿Quién sabe la respuesta?", "¿Guardas el archivo en Word?":
             self.assertEqual("".join(de("texto", self.mandar(pregunta, "Yo."))), "Yo.")
 
-    def test_ofrece_buscar_lo_que_no_sabe_por_no_tener_internet(self):
-        for respuesta in (
-            "No tengo acceso a precios en tiempo real.", "Te sugiero que revises alguna tienda.", "Búscalo en un buscador.",
-            "Unos 900 dólares, pero quizá ya cambió.", "Lo que sé llega hasta comienzos de 2025.",
-            "A comienzos de 2025 era Francisco.",
-        ):
-            with self.subTest(respuesta):
-                eventos = self.mandar("¿Cuánto cuesta un iPhone?", respuesta)
-                self.assertEqual(de("ideas", eventos, "opciones"), [app.IDEAS_DE_BUSQUEDA])
-        with patch.object(computadora.webbrowser, "open") as abrir:
-            self.mandar("Sí, búscalo en internet")
-        abrir.assert_called_once_with("https://www.google.com/search?q=%C2%BFCu%C3%A1nto+cuesta+un+iPhone%3F")
-        self.mandar("¿Cuál es la capital de Australia?", "Canberra.")
-        self.mandar("¿Y cuántos habitantes tiene?", "Te recomiendo buscarlo.")
-        with patch.object(computadora.webbrowser, "open") as abrir:
-            self.mandar("búscalo")
-        self.assertIn("Australia%3F+%C2%BFY+cu%C3%A1ntos+habitantes", abrir.call_args.args[0])  # sola no se entiende
-        for pregunta, ideas in (
-            ("¿Quién es el papa?", 1), ("¿Quién ganó el mundial de 2026?", 1), ("¿Quién ganó el de 2022?", 0), ("¿Qué hay en mi escritorio?", 0),
-        ):
-            with self.subTest(pregunta):
-                self.assertEqual(len(de("ideas", self.mandar(pregunta, "No tengo idea."), "opciones")), ideas)
-        self.assertEqual("".join(de("texto", self.mandar("Búscalo", "¿Qué busco?"))), "¿Qué busco?")
+    HALLADO = "Eloy Alfaro\nhttps://es.wikipedia.org/wiki/Eloy_Alfaro\nJosé Eloy Alfaro Delgado (Montecristi, 25 de junio de 1842 - Quito, 1912)."
 
-    def test_si_no_lo_sabe_ofrece_buscarlo(self):
-        with patch.object(certeza, "comprobar", return_value=(None, False)):
+    def test_lo_que_no_sabe_lo_busca_y_dice_donde_lo_leyo(self):
+        """Antes ofrecía abrir Google. Ahora lo averigua él, y la ventana solo puede abrir las páginas que nombró."""
+        with (
+            patch.object(config, "INTERNET", True), patch.object(certeza, "de_una", return_value=("1850", 0.3)),
+            patch.object(app.buscador, "buscar", return_value=self.HALLADO) as buscar, patch.object(app.rastreador, "al_dia"),
+            patch.object(app.webbrowser, "open") as abrir,
+        ):
+            eventos = self.mandar("¿Cuándo nació Eloy Alfaro?", "25 de junio de 1842", "Nació el 25 de junio de 1842.", al_permiso=self.responder(True))
+            buscar.assert_called_once_with("Cuándo nació Eloy Alfaro")
+            self.assertEqual(de("permiso", eventos, "pregunta"), ["¿Puedo buscar «Cuándo nació Eloy Alfaro» en internet?"])
+            self.assertEqual("".join(de("texto", eventos)), "Nació el 25 de junio de 1842.")
+            [[pagina]] = de("fuentes", eventos, "paginas")
+            self.assertEqual((pagina["titulo"], pagina["sitio"]), ("Eloy Alfaro", "wikipedia.org"))
+            for direccion, estado in ("https://otra.com/", 400), (pagina["direccion"], 200):
+                self.assertEqual(self.pedir("/enlace", {"direccion": direccion}).status, estado)
+            abrir.assert_called_once_with(pagina["direccion"])
+            # «¿De dónde sacaste eso?» lo contesta el programa: queda en el historial.
+            self.assertEqual("".join(de("texto", self.mandar("¿De dónde lo sacaste?"))), "Lo leí en wikipedia.org.")
+
+    def test_si_no_lo_encuentra_ofrece_google(self):
+        with patch.object(certeza, "comprobar", return_value=(None, False)):  # sin internet, le pregunta varias veces a ver si lo sabe
             eventos = self.mandar("¿Cuándo nació Eloy Alfaro?")
-        self.assertEqual("".join(de("texto", eventos)), f"{agente.NO_INVENTO} {app.SE_LO_BUSCO}")
+        self.assertEqual("".join(de("texto", eventos)), averiguar.NO_INVENTO)
         self.assertEqual(self.modelo.recibido, [])  # lo contesta el programa
-        self.assertEqual(de("ideas", eventos, "opciones"), [app.IDEAS_DE_BUSQUEDA])
-        with patch.object(computadora.webbrowser, "open") as abrir:
-            self.mandar("Sí, por favor")
-            abrir.assert_called_once_with("https://www.google.com/search?q=%C2%BFCu%C3%A1ndo+naci%C3%B3+Eloy+Alfaro%3F")
-            self.mandar("¿Cuánto cuesta un iPhone?", "Unos 800 dólares, pero quizá cambió. ¿Te sirve?")
-            self.assertEqual("".join(de("texto", self.mandar("Sí", "Qué bueno."))), "Qué bueno.")  # no se lo había ofrecido
-        self.assertEqual(abrir.call_count, 1)
-
-    def test_lo_busca_ella_en_wikipedia(self):
-        with patch.object(certeza, "comprobar", return_value=(None, False)):
-            self.mandar("¿Cuándo nació Eloy Alfaro?")
-        self.mandar("Búscalo en Wikipedia", busca("Eloy Alfaro"), "Es una ciudad.", al_permiso=self.responder(True))
-        self.assertIn("gsrsearch=Eloy+Alfaro&", self.pedir_pagina.call_args[0][0])
-        self.assertIn("Busca en Wikipedia: ¿Cuándo nació Eloy Alfaro?", self.modelo.recibido[0][-1]["content"])
+        [[(boton, pedido)]] = [opciones.items() for opciones in de("ideas", eventos, "opciones")]
+        self.assertEqual((boton, pedido), ("Verlo en Google", "Busca en Google Cuándo nació Eloy Alfaro"))
+        for dicho in pedido, "Búscalo en Google", "sí, ábrelo en google":
+            with self.subTest(dicho), patch.object(computadora.webbrowser, "open") as abrir:
+                self.mandar(dicho)
+                abrir.assert_called_once()
+                self.assertIn("/search?q=", abrir.call_args.args[0])
+                self.assertIn("naci%C3%B3+Eloy+Alfaro", abrir.call_args.args[0])
 
     def test_repite_lo_que_dijo(self):
         """Sin haber dicho nada todavía, el modelo se lo inventaba."""
@@ -364,9 +351,9 @@ class Conversar(Ventana):
             self.mandar("Recuerda que mi examen es el viernes")
         self.mandar("/nueva")
         self.mandar("¿Recuerdas que me hablaste de Unity?", "No.")  # esto es una pregunta
-        reglas = self.modelo.recibido[0][0]["content"]
-        self.assertIn("- uso Godot\n- mi examen es el viernes 1 de enero de 2027", reglas)
-        self.assertNotIn("Unity", reglas)
+        pedido = self.modelo.recibido[0][-1]["content"]
+        self.assertIn("- uso Godot\n- mi examen es el viernes 1 de enero de 2027\n\nMi pedido: ", pedido)
+        self.assertEqual(pedido.count("Unity"), 1)
 
     def test_no_promete_avisar(self):
         """Pero lo de hoy y lo de mañana es lo primero que se ve al abrir la ventana."""
@@ -438,9 +425,9 @@ class Conversar(Ventana):
 
     def test_un_modelo_que_solo_conversa_tambien_sirve(self):
         error = ollama.ErrorModelo('Ollama respondió 400: {"error":"m does not support tools"}')
-        self.assertEqual(de("texto", self.mandar("hola", error, "Hola.")), ["Hola."])
+        self.assertEqual(de("texto", self.mandar("Organiza mi carpeta", error, "Hola.")), ["Hola."])
         self.assertEqual(self.modelo.con_herramientas, [True, False])
-        self.mandar("¿qué tal?", "Bien.")
+        self.mandar("Lee a.txt", "Bien.")
         self.assertEqual(self.modelo.con_herramientas, [False])  # ya lo sabe: no vuelve a probar
 
     def test_programar_cuenta_cada_paso(self):
@@ -681,7 +668,8 @@ class Permisos(Ventana):
     def test_la_direccion_se_lee_y_no_se_escucha(self):
         lee = {"content": "", "tool_calls": [{"function": {"name": "leer_pagina", "arguments": {"direccion": "https://a.com/x?y=1"}}}]}
         eventos = self.mandar("lee https://a.com/x?y=1", lee, "Dice hola.", al_permiso=self.responder(True), voz=True)
-        self.pedir_pagina.assert_called_once_with("https://a.com/x?y=1")
+        self.pedir_pagina.assert_called_once()
+        self.assertEqual(self.pedir_pagina.call_args.args[0], "https://a.com/x?y=1")
         self.assertEqual(de("permiso", eventos, "pregunta"), ["¿Puedo entrar a https://a.com/x?y=1?"])
         self.assertEqual(de("frase", eventos)[0], "¿Puedo entrar a a.com?")
 
@@ -789,24 +777,19 @@ class Estado(Ventana):
     def test_al_abrir_lee_por_adelantado_lo_que_va_siempre(self):
         """Tiene que ser igual, letra por letra, a lo que recibe con la primera pregunta: si no, no sirve de nada."""
         for voz in False, True:
-            modelo, listo = Modelo("H"), threading.Event()
-
-            def chat(*datos, modelo=modelo, listo=listo, **opciones):
-                respuesta = modelo(*datos, **opciones)
-                listo.set()
-                return respuesta
-
-            with self.subTest(voz=voz), patch.object(ollama, "chat", chat), patch.object(ollama, "embeddings") as comparar:
+            modelo = Modelo("H", "H")
+            with self.subTest(voz=voz), patch.object(ollama, "chat", modelo), patch.object(ollama, "embeddings") as comparar:
                 self.assertEqual(self.pedir("/cargar", {"voz": voz}).status, 200)
-                self.assertTrue(listo.wait(5))
                 fin = time.monotonic() + 5
                 while not comparar.called and time.monotonic() < fin:
                     time.sleep(0.01)
                 comparar.assert_called_once()
             motor.cargar.assert_called_with(config.MODELOS["general"])
-            self.mandar("cuéntame algo", "Claro.", voz=voz)
-            self.assertEqual(modelo.recibido[0][0], self.modelo.recibido[0][0])
-            self.assertEqual((modelo.con_herramientas, modelo.pensar), ([True], False))
+            self.assertEqual((modelo.con_herramientas, modelo.pensar), ([False, True], False))
+            for pregunta, cual in ("¿Qué es un átomo?", 0), ("Organiza mi carpeta", 1):  # sin herramientas y con ellas
+                with patch.object(certeza, "conoce", return_value=True):
+                    self.mandar(pregunta, "Claro.", voz=voz)
+                self.assertEqual(modelo.recibido[cual][0], self.modelo.recibido[0][0])
 
     def test_sin_ollama_ni_voz_tambien_abre(self):
         self.instalados, self.voz.preparar.side_effect = None, ErrorVoz("no hay")
@@ -843,7 +826,7 @@ class Estado(Ventana):
         """Los que no pasan por el modelo tienen que cumplirse con esas mismas palabras."""
         pagina = (app.WEB / "bandeja.js").read_text(encoding="utf-8")
         ejemplos = {
-            "Pon música de …": "Karol G", "Busca el clima de …": "Quito", "Busca en Google …": "recetas", "Abre …": "Word",
+            "Pon música de …": "Karol G", "¿Qué clima hace en …?": "Quito", "Busca en internet …": "recetas", "Abre …": "Word", "¿Qué noticias hay hoy?": "",
             "Pon el volumen al …": "40", "Toma una captura de pantalla": "", "¿Cuánto es …?": "12 * 8", "¿Cuánto es el 15 % de …?": "80",
             "¿Cuántos días faltan para el …?": "14 de enero", "¿Qué día cae el …?": "14 de enero", "¿Cuántas libras son … kilos?": "70",
             "Recuerda que …": "tengo examen", "¿Qué tengo pendiente?": "", "¿Qué documentos tengo?": "",
@@ -859,6 +842,7 @@ class Estado(Ventana):
                     or app.medida_directa(dicho) or app.agenda.fecha_directa(dicho, date(2026, 12, 25))
                     or app.agenda.notas_directas(dicho, [], date(2026, 12, 25)) or app.RECORDAR.fullmatch(dicho)
                     or app.MIS_DOCUMENTOS.fullmatch(palabras(dicho)) or app.estudio.tema_de(dicho) or programador.archivo_para(dicho)
+                    or averiguar.motivo(dicho) in ("momento", "noticias") or averiguar.PIDE.fullmatch(normalizar(dicho))
                 )
 
     def test_dice_que_documentos_le_dio(self):

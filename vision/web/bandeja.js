@@ -12,10 +12,10 @@ export const ZONAS = {
   ]],
   palabras: ["¿Qué te explico?", [
     ["Explicar", "Explícame …"], ["Corregir", "Corrige este texto: …"], ["Traducir", "Traduce al inglés: …"],
-    ["Resumir", "Resume este texto: …"], ["Guía de estudio", "Hazme una guía de estudio sobre …"], ["Wikipedia", "Busca en Wikipedia …"],
+    ["Resumir", "Resume este texto: …"], ["Guía de estudio", "Hazme una guía de estudio sobre …"], ["Buscar", "Busca en internet …"],
   ]],
   pc: ["¿Qué hago en tu PC?", [
-    ["Música", "Pon música de …"], ["Clima", "Busca el clima de …"], ["Google", "Busca en Google …"],
+    ["Música", "Pon música de …"], ["Clima", "¿Qué clima hace en …?"], ["Noticias", "¿Qué noticias hay hoy?"],
     ["Abrir", "Abre …"], ["Volumen", "Pon el volumen al …"], ["Recortar pantalla", "Toma una captura de pantalla"],
   ]],
   ver: ["¿Qué miramos?", [
@@ -24,7 +24,7 @@ export const ZONAS = {
   ]],
 };
 // Lo que más se le pide a un asistente, mientras no se sepa qué usa más esta persona.
-const CASI_TODOS = ["Explícame …", "Corrige este texto: …", "Pon música de …", "Busca el clima de …"];
+const CASI_TODOS = ["Explícame …", "Corrige este texto: …", "Pon música de …", "¿Qué clima hace en …?"];
 
 const usos = JSON.parse(localStorage.usos ?? "{}");
 

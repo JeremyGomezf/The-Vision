@@ -1,4 +1,5 @@
 vision.db
+buscador.db*
 documentos/*
 !documentos/conocimientos/
 trabajo/*

@@ -1,0 +1,46 @@
+# Los sitios que recorre el buscador: dirección, de qué es y, si hace falta, un detalle.
+#   Si el detalle empieza con «https://», ahí están sus titulares y se mira cada vez que preguntan por algo de hoy.
+#   Si empieza con «^», solo se anotan las páginas cuya dirección encaja con eso. Puede llevar los dos.
+# Todos publican un mapa para que los encuentren, y su robots.txt lo permite. Para sumar uno basta con agregar su línea.
+
+www.eluniverso.com          noticias      https://www.eluniverso.com/arc/outboundfeeds/rss/?outputType=xml
+www.primicias.ec            noticias      https://www.primicias.ec/sitemap-google-news.xml
+www.elcomercio.com          noticias      https://www.elcomercio.com/feed/
+www.teleamazonas.com        noticias
+www.extra.ec                noticias      https://www.extra.ec/rss/home.xml
+www.bbc.com                 mundo         https://feeds.bbci.co.uk/mundo/rss.xml  ^/mundo/
+www.dw.com                  mundo         https://rss.dw.com/xml/rss-sp-all  ^/es/
+www.infobae.com             mundo         ^/(?:america|ecuador|deportes|tecno|economia|salud)/
+gk.city                     noticias
+www.studiofutbol.com.ec     deportes
+www.espn.com.ec             deportes
+
+www.xataka.com              tecnologia    https://www.xataka.com/feedburner.xml
+www.genbeta.com             tecnologia
+www.xatakandroid.com        tecnologia
+www.applesfera.com          tecnologia
+www.gsmarena.com            celulares     ^/(?!.*-(?:reviews|pictures|3d|related|news)-)[\w+()-]+-\d+\.php$
+www.3djuegos.com            videojuegos
+www.vidaextra.com           videojuegos
+
+www.recetasnestle.com.ec    recetas
+www.cocina-ecuatoriana.com  recetas
+www.kiwilimon.com           recetas       ^/(?:receta|tips|blog)/
+www.directoalpaladar.com    recetas
+
+medlineplus.gov             salud         ^/spanish/
+cuidateplus.marca.com       salud
+
+concepto.de                 estudio
+www.significados.com        estudio       ^/(?!pt)[^/]+/$
+www.lifeder.com             estudio
+humanidades.com             estudio       ^/(?!br/|en/)
+www.ejemplos.co             estudio       ^/(?!br/)
+definicion.de               estudio
+www.todamateria.com         estudio       ^/(?!numeros-romanos/)
+
+blog.hubspot.es             negocios
+developer.mozilla.org       programacion  ^/es/docs/
+www.freecodecamp.org        programacion  https://www.freecodecamp.org/espanol/news/sitemap.xml  ^/espanol/
+ecuador.travel              viajes        ^/(?!en/)
+www.iess.gob.ec             tramites

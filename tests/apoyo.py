@@ -1,6 +1,8 @@
 """Lo que comparten las pruebas."""
+import atexit
 import contextlib
 import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +12,9 @@ from vision import agente, config, internet
 
 
 config.MI_IDENTIDAD = Path("no-existe.md")  # que las pruebas den lo mismo en todas las PC
+config.INTERNET = False  # las que buscan lo encienden, con páginas de mentira…
+config.BUSCADOR = Path(tempfile.gettempdir()) / f"vision-pruebas-{os.getpid()}.db"  # …y sin tocar el índice de nadie
+atexit.register(lambda: [ruta.unlink(missing_ok=True) for ruta in config.BUSCADOR.parent.glob(f"{config.BUSCADOR.name}*")])
 
 
 def si(*_):
@@ -21,8 +26,11 @@ def no(*_):
 
 
 def sin_apertura(mensajes):
-    """Quita lo que va siempre al comienzo: que el agente ya miró la carpeta."""
-    return [mensajes[0], *mensajes[1 + len(agente._apertura([])) :]]
+    """Quita lo que va siempre al comienzo: que el agente ya miró la carpeta o, sin herramientas, el primer saludo."""
+    for inicio in agente._inicio(True), agente._inicio(False):
+        if mensajes[1:] and mensajes[1]["content"] == inicio[0]["content"]:
+            return [mensajes[0], *mensajes[1 + len(inicio) :]]
+    return list(mensajes)
 
 
 class ConCarpeta(unittest.TestCase):
@@ -35,6 +43,7 @@ class ConCarpeta(unittest.TestCase):
         parche = patch.object(config, "TRABAJO", self.carpeta)
         parche.start()
         self.addCleanup(parche.stop)
+        internet._hasta.clear()  # el sitio que pidió esperar en una prueba no tiene que ver con la siguiente
         parche = patch.object(internet, "_pedir", side_effect=ValueError("las pruebas no salen a internet"))
         self.pedir_pagina = parche.start()
         self.addCleanup(parche.stop)

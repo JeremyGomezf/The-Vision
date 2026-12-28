@@ -14,6 +14,7 @@ import queue
 import re
 import secrets
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -25,9 +26,11 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from . import (
-    agenda, agente, computadora, config, ejecucion, estudio, herramientas, motor, oido, ollama, programador, rag, router, tablas,
+    agenda, agente, averiguar, buscador, computadora, config, ejecucion, estudio, herramientas, motor, oido, ollama, programador, rag, rastreador,
+    router, tablas,
 )
 from .calculadora import cuenta_directa
+from .catalogo import Catalogo
 from .formulas import en_simbolos
 from .medidas import medida_directa
 from .memoria import Memoria
@@ -43,6 +46,7 @@ MAX_CUERPO = 20_000_000  # bytes: más de un minuto de voz
 MAX_DOCUMENTO = 100_000_000
 LATIDO = 5  # segundos sin novedades antes de comprobar que la ventana sigue abierta
 PAUSA = 20  # segundos sin que le hablen: buen momento para liberar memoria
+ESPERA = 90  # segundos antes de poner al día el buscador: primero, que la ventana abra y conteste sin estorbos
 
 AYUDA = """Pídeme lo que necesites, hablando o escribiendo. Por ejemplo:
 
@@ -53,16 +57,17 @@ AYUDA = """Pídeme lo que necesites, hablando o escribiendo. Por ejemplo:
 - Escribe un correo para pedir una prórroga, y guárdalo
 - Haz una presentación sobre el agua, o crea un Excel con mis gastos: luz 20, agua 10
 - Abre la calculadora, cierra Word, baja el brillo o bloquea la PC
-- Pon una canción de Karol G, o busca el clima de Quito
-- Busca en Wikipedia quién fue Manuela Sáenz, y guárdame un resumen
+- Pon una canción de Karol G
+- ¿Va a llover mañana en Quito? ¿A cuánto está el euro? ¿Qué noticias hay?
+- Busca quién fue Manuela Sáenz y guárdame un resumen
 - Recuerda que mi examen es el 14 de enero, o ¿qué tengo pendiente?
 - Habla más despacio, cambia tu voz, o activa Infinity para que lo piense mejor
 
 Para que lea un documento o mire una foto, suéltalo en esta ventana. Entiendo texto, Word, Excel, PowerPoint, PDF e
-imágenes, y nada sale de tu PC. También puedes pegar una captura (Win+Shift+S y después Ctrl+V).
+imágenes, y eso no sale de tu PC. También puedes pegar una captura (Win+Shift+S y después Ctrl+V).
 
-Puedo buscar en Wikipedia y leer la página que me des; sin internet uso lo que tengo en tu PC. Para lo de hoy, como el
-clima, te abro la búsqueda en tu navegador.
+Lo que no sé o quizá cambió lo busco en internet, leo varias páginas y te digo cuáles. Si me pides «búscalo en Google», te abro
+Google en tu navegador. Sin internet uso lo que tengo en tu PC.
 
 También entiendo estas órdenes escritas:
 
@@ -115,19 +120,6 @@ SOLO_AQUI = (
     "Sí, pero solo en esta PC: lo que conversamos, tus notas y los documentos que me dejas. El sonido y las fotos no los "
     "guardo. «Olvida todo» borra la conversación y las notas. Los documentos los borras tú, de la carpeta documentos."
 )
-# «No tengo acceso a precios en tiempo real, te sugiero que revises una tienda»: se ofrece abrir esa búsqueda.
-SIN_INTERNET = re.compile(
-    r"\btiempo real\b|\b(?:buscador|motor de busqueda|fuentes? de noticias)\b"
-    r"|\bno tengo (?:acceso a )?(?:l[ao]s? )?(?:informacion|precios|noticias|datos)\b"
-    r"|\b(?:sugiero|sugeriria|recomiendo|recomendaria) (?:que )?(?:l[ao]s? )?(?:busc|revis|consult|visit)\w*"
-    r"|\b(?:quizas?|puede|pudo|podrian?|tal vez|posible)\b[^.]{0,30}\bcambi\w+|\b(?:comienzos|principios|inicios) de 20"
-)
-NO_LO_SE = re.compile(r"\bno (?:(?:l[oa]|te) )*(?:se|tengo|puedo|conozco)\b")  # de 2025 en adelante, casi todo es noticia para él
-BUSCALO = re.compile(r"\W*(?:(?:si|ok|bueno|dale)\W+)*busca(?:me)?l[oa]s?(?:\W+(?:tu|en internet|en google|en la web|por favor))*\W*")
-EN_WIKIPEDIA = re.compile(r"\W*(?:(?:si|ok|bueno|dale)\W+)*busca(?:me)?l[oa]s? en (?:la )?wikipedia\W*")
-SE_LO_BUSCO = "¿Te lo busco en Google?"
-IDEAS_DE_BUSQUEDA = {"Buscarlo en Google": "Búscalo en Google", "Leerlo en Wikipedia": "Búscalo en Wikipedia"}
-QUE_SI = re.compile(r"(?:(?:si|ok|okay|bueno|dale|claro|por favor|gracias|esta bien|hazlo|de una) ?)+")
 # «¿Y en qué página está?», «ahora explícamelo»: sigue hablando del último documento. Sobre el texto normalizado.
 SIGUE = re.compile(
     r"\W*(?:y\b.*|(?:\w+ )?\w{4,}l[oa]s?\b.*|.*\b(?:es[oea]|est[oe]|ahi|dice|trata|tema|pagina|documento|pdf|guia)\b.*)",
@@ -200,10 +192,11 @@ def _anotar_fallo():
 class Turno:
     """Un pedido en curso. Lo que va pasando se deja en `eventos` y la página lo recibe al momento."""
 
-    def __init__(self, texto, con_voz=False, pensar=None, guardados=None, imagenes=(), franjas=()):
+    def __init__(self, texto, con_voz=False, pensar=None, guardados=None, imagenes=(), franjas=(), citadas=None):
         self.texto = texto
         self.imagenes, self.franjas = imagenes, franjas  # en base64. Las franjas son una sola imagen, ampliada
         self.guardados = {} if guardados is None else guardados  # permiso: archivo que dejó, para poder abrirlo
+        self.citadas = set() if citadas is None else citadas  # las páginas que nombró: son las únicas que la ventana puede abrir
         self.con_voz = con_voz
         self.pensar = pensar
         self.eventos = queue.SimpleQueue()
@@ -261,7 +254,15 @@ class Turno:
     def paso(self, texto):
         self.avisar("paso", texto=texto.strip())
 
+    def citar(self, fuentes):
+        """De dónde lo sacó. Se ve, pero no se lee en voz alta."""
+        self.citadas |= {direccion for _, direccion in fuentes}
+        if fuentes:
+            self.avisar("fuentes", paginas=[{"titulo": titulo, "direccion": d, "sitio": buscador.sitio(d)} for titulo, d in fuentes])
+
     def aprobar(self, accion, detalle):
+        if accion == "buscar_en_internet" and herramientas.ya_aprobado(accion, self._toda):
+            return True  # ya sale como un paso, y aquí no hay nada que decidir ni que abrir
         que = herramientas.en_palabras(accion, detalle)
         pregunta = f"¿Puedo {que}?"
         self._permiso = secrets.token_hex(8)
@@ -316,8 +317,7 @@ class Turno:
             charla.historial = charla.memoria.recientes()
             self.avisar("anterior", mensajes=charla.historial)
         elif orden == "/olvidar":
-            charla.memoria.olvidar()
-            charla.empezar()
+            charla.olvidar()
             self.mostrar("Borré historial y notas.")
         elif orden == "/ayuda":
             self.avisar("texto", texto=AYUDA)  # se lee mejor de lo que se escucha
@@ -338,9 +338,6 @@ class Turno:
 
     def _conversar(self, charla, pregunta):
         hecho, dicho, notas = [], palabras(pregunta), charla.memoria.notas()
-        por_buscar, charla.por_buscar = charla.por_buscar, ""
-        if por_buscar and EN_WIKIPEDIA.fullmatch(normalizar(pregunta)):
-            pregunta = f"Busca en Wikipedia: {por_buscar}"
         if OLVIDA_TODO.fullmatch(dicho):
             return self._olvidar_todo(charla, notas)
         if self.imagenes:  # pregunta por lo que le muestra: no es una orden ni está en sus documentos
@@ -376,11 +373,8 @@ class Turno:
             respuesta = AYUDA
             self.avisar("texto", texto=AYUDA)
             self.hablar(AYUDA_HABLADA)
-        elif por_buscar and (
-            BUSCALO.fullmatch(normalizar(pregunta))
-            or charla.historial[-1]["content"].endswith(SE_LO_BUSCO) and QUE_SI.fullmatch(dicho)
-        ):
-            respuesta = computadora.buscar_en_internet(por_buscar)
+        elif charla.historial and averiguar.EN_GOOGLE.fullmatch(normalizar(pregunta)):
+            respuesta = computadora.buscar_en_google(averiguar.pendiente(config.MODELOS["general"], charla.historial))
             self.mostrar(respuesta)
         elif nota := RECORDAR.fullmatch(pregunta):
             respuesta = f"Listo, lo voy a recordar: {self._anotar(charla, nota[1])}."
@@ -406,19 +400,9 @@ class Turno:
             respuesta = self._estudiar(charla, tema)
         else:
             respuesta = self._preguntar(charla, pregunta, hecho)
-            dicho = normalizar(respuesta)
-            de_memoria = not (hecho or charla.documento or self.imagenes or charla.viendo())
-            if "no lo sé con seguridad" in respuesta.lower():
-                self.mostrar(f" {SE_LO_BUSCO}")
-                respuesta += f" {SE_LO_BUSCO}"
-            if (
-                respuesta.endswith(SE_LO_BUSCO)
-                or SIN_INTERNET.search(dicho) or agente.RECIENTE.search(pregunta) and NO_LO_SE.search(dicho)
-                or de_memoria and agente.CADUCA.search(normalizar(pregunta))
-            ):
-                antes = next((m["content"] for m in reversed(charla.historial) if m["role"] == "user"), "")
-                charla.por_buscar = f"{antes} {pregunta}" if SIGUE.fullmatch(normalizar(pregunta)) else pregunta
-                self.avisar("ideas", opciones=IDEAS_DE_BUSQUEDA)
+            if respuesta.startswith((averiguar.NO_LO_ENCONTRE, averiguar.NO_INVENTO)):
+                completa = averiguar.pendiente(config.MODELOS["general"], [*charla.historial, {"role": "user", "content": pregunta}]) or pregunta
+                self.avisar("ideas", opciones={"Verlo en Google": f"Busca en Google {completa.strip(' ¿?¡!.')}"})
         charla.guardar(pregunta, hecho, respuesta, self.imagenes, self.franjas)
 
     def _abrir(self, charla, pregunta):
@@ -457,8 +441,7 @@ class Turno:
     def _olvidar_todo(self, charla, notas):
         if not self.aprobar("olvidar_todo", {"notas": "\n".join(["", *notas])} if notas else {}):
             return self.mostrar("No borré nada.")
-        charla.memoria.olvidar()
-        charla.empezar()  # y esto que acaba de pedir tampoco se guarda
+        charla.olvidar()  # y esto que acaba de pedir tampoco se guarda
         return self.mostrar("Borré el historial y tus notas. Lo que ves aquí se va al cerrar la ventana.")
 
     def _programar(self, archivo, pedido):
@@ -506,7 +489,7 @@ class Turno:
         def responder(con_herramientas):
             return agente.responder(
                 modelo, pregunta, charla.historial, sistema, self.aprobar, con_herramientas, self.mostrar, self.paso,
-                hecho,
+                hecho, self.citar,
             )
 
         try:
@@ -536,7 +519,15 @@ class Charla:
         self.historial = []
         self.documento = None  # el último del que se habló
         self.duda = ""  # y lo que se preguntó sobre él
-        self.por_buscar = ""  # lo último que no supo por no tener internet
+
+    def olvidar(self):
+        """El historial, las notas y lo que buscó en internet, que también dice de qué hablaban."""
+        self.memoria.olvidar()
+        with contextlib.suppress(sqlite3.Error):
+            catalogo = Catalogo()
+            catalogo.olvidar()
+            catalogo.cerrar()
+        self.empezar()
 
     def viendo(self):
         """Si en lo que recuerda de esta conversación hay alguna imagen."""
@@ -603,7 +594,7 @@ class Cabina:
     def __init__(self):
         self.voz = Voz()
         self.actual = None
-        self.guardados = {}
+        self.guardados, self.citadas = {}, set()
         self._ollama = None  # solo si hubo que abrirlo
         self._turnos = 0  # desde la última vez que liberó memoria
         self._pedidos = queue.SimpleQueue()
@@ -707,7 +698,7 @@ class Puerta(BaseHTTPRequestHandler):
         ruta = {
             "/mensaje": self._mensaje, "/oir": self._oir, "/voz": self._voz,
             "/permiso": self._permiso, "/detener": self._detener, "/descargar": self._descargar, "/cargar": self._cargar,
-            "/documento": self._documento, "/abrir": self._abrir,
+            "/documento": self._documento, "/abrir": self._abrir, "/enlace": self._enlace,
         }.get(self.path)
         largo = self.headers.get("Content-Length", "")
         cabe = largo.isdecimal() and int(largo) <= (MAX_DOCUMENTO if self.path == "/documento" else MAX_CUERPO)
@@ -758,6 +749,13 @@ class Puerta(BaseHTTPRequestHandler):
             return self._responder(422, {"error": f"No pude abrirlo: {error}"})
         return self._responder(200, {})
 
+    def _enlace(self, cuerpo):
+        """En el navegador de la persona, y solo las páginas que Vision le dijo que leyó."""
+        if (direccion := json.loads(cuerpo)["direccion"]) not in self.cabina.citadas:
+            raise ValueError(direccion)
+        webbrowser.open(direccion)
+        self._responder(200, {})
+
     def _transmitir(self, eventos):
         """Manda un JSON por línea apenas hay algo que contar. Termina al cerrar la conexión."""
         self.close_connection = True
@@ -777,7 +775,7 @@ class Puerta(BaseHTTPRequestHandler):
         imagenes, franjas = (tuple(datos.get(campo) or ()) for campo in ("imagenes", "franjas"))
         for imagen in imagenes + franjas:
             base64.b64decode(imagen, validate=True)
-        turno = Turno(datos["texto"].strip(), datos.get("voz") is True, pensar, self.cabina.guardados, imagenes, franjas)
+        turno = Turno(datos["texto"].strip(), datos.get("voz") is True, pensar, self.cabina.guardados, imagenes, franjas, self.cabina.citadas)
         self.cabina.pedir(turno)
         try:
             self._transmitir(turno.leer())
@@ -866,6 +864,10 @@ def main():
     ejecucion.consola_aparte = os.name == "nt"
     ejecucion.revisar = servidor.cabina.revisar
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    if config.PERMISOS == "libre":  # en las demás PC, cuando aprueben la primera búsqueda
+        al_dia = threading.Timer(ESPERA, rastreador.al_dia)
+        al_dia.daemon = True
+        al_dia.start()
     print("Vision está abierto. Se cierra al cerrar su ventana o con Ctrl+C aquí.")
     try:
         if "--sin-ventana" in sys.argv or not _abrir_ventana(direccion):

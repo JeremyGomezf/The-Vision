@@ -3,7 +3,7 @@ import unittest
 from datetime import date, datetime, timedelta
 from unittest.mock import patch
 
-from apoyo import ConCarpeta, Permisos
+from apoyo import ConCarpeta, Permisos, sin_apertura
 from vision import agente, computadora, herramientas, ollama
 from vision.texto import fecha_larga
 
@@ -249,7 +249,7 @@ class Hora(unittest.TestCase):
         for pregunta, esperada in ("¿A qué hora cierran si falta una hora?", True), ("Hola, ¿y ahora?", False), ("¿A qué hora llega el tren?", False):
             with self.subTest(pregunta), patch.object(ollama, "chat", return_value={"content": "ok"}) as chat:
                 agente.responder("m", pregunta, [], agente.contexto([], []), None)
-                reglas, usuario = (m["content"] for m in chat.call_args.args[1])
+                reglas, usuario = (m["content"] for m in sin_apertura(chat.call_args.args[1]))
                 self.assertEqual(" de la " in usuario, esperada)
                 self.assertNotRegex(reglas, r"\d:\d\d")
 
@@ -263,10 +263,9 @@ class EnWindows(SinTocarNada):
             ("baja la música", (0xAE, 5)), ("Volumen al 0%", (0xAE, 50)), ("Silencio.", (0xAD, 1)),
             ("pausa la canción", (0xB3, 1)), ("Siguiente canción", (0xB0, 1)), ("Pon música", (0xB3, 1)),
             # Se busca con las mismas letras que dijo la persona: «este año», no «este ano».
-            ("Busca en internet los mejores celulares de este año", "https://www.google.com/search?q=los+mejores+celulares+de+este+a%C3%B1o"),
-            ("Búscame laptops baratas en Quito", "https://www.google.com/search?q=laptops+baratas+en+Quito"),
-            ("Busca quién ganó el mundial", "https://www.google.com/search?q=qui%C3%A9n+gan%C3%B3+el+mundial"),
+            ("Busca en Google los mejores celulares de este año", "https://www.google.com/search?q=los+mejores+celulares+de+este+a%C3%B1o"),
             ("¿Me puedes buscar el clima de Quito en Google?", "https://www.google.com/search?q=el+clima+de+Quito"),
+            ("googlea laptops baratas", "https://www.google.com/search?q=laptops+baratas"),
             ("Pon una canción de Bad Bunny", "https://www.youtube.com/results?search_query=una+canci%C3%B3n+de+Bad+Bunny"),
             ("Pon Despacito en YouTube", "https://www.youtube.com/results?search_query=Despacito"),
             ("Pon la canción Despacito", "https://www.youtube.com/results?search_query=la+canci%C3%B3n+Despacito"),
@@ -309,6 +308,7 @@ class EnWindows(SinTocarNada):
             "busca pan en la lista", "cierra la puerta", "cierra el tema", "apaga la PC", "pon la canción en la lista", "¿para qué sirve el brillo?",
             "busca la clave en mis notas", "busca suma en tarea.py", "busca eso", "busca en Wikipedia Quito",
             "busca recetas de pan y guárdame una", "busca dónde dice examen", "busca el archivo de redes",
+            "Busca en internet los mejores celulares", "Búscame laptops baratas en Quito", "Busca quién ganó el mundial",  # lo busca Vision
             "¿qué día es navidad?", "ponle algo de humor", "ponme a prueba", "recuérdame mañana llamar al dentista",
             "avísame si algo falla", "¿cómo pongo una alarma?", "reproduce el video de la clase", "reproduce clase.mp3",
         ):

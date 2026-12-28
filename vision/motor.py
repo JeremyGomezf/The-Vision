@@ -123,7 +123,7 @@ def descargar(modelo):
 def cargar(modelo):
     """Lo deja listo en la tarjeta gráfica, para que la primera respuesta no tarde."""
     with contextlib.suppress(OSError):  # si falla, se verá al hacer la primera pregunta
-        datos = {"model": modelo, "options": {"num_ctx": config.CONTEXTO}, "keep_alive": config.MANTENER}
+        datos = {"model": modelo, "options": config.CARGA, "keep_alive": config.MANTENER}
         _pedir("/api/generate", datos, espera=300).close()
 
 

@@ -84,26 +84,33 @@ def _leer_stream(respuesta, al_token):
     return mensaje
 
 
-def chat(modelo, mensajes, herramientas=None, al_token=None, pensar=None, **opciones):
-    """Devuelve el mensaje del modelo. `al_token` recibe la respuesta por pedazos, con las fórmulas en símbolos normales."""
+def chat(modelo, mensajes, herramientas=None, al_token=None, pensar=None, logprobs=False, **opciones):
+    """Devuelve el mensaje del modelo. `al_token` recibe la respuesta por pedazos, con las fórmulas en símbolos normales.
+
+    Con `logprobs` el mensaje trae además qué tan seguro estaba de cada palabra: [{"token", "logprob"}].
+    """
     datos = {
         "model": modelo,
         "messages": mensajes,
         "stream": al_token is not None,
         "keep_alive": config.MANTENER,  # con los 5 minutos de fábrica, volver a cargarlo tardaba de 10 a 40 segundos
         # Sin un tope, un modelo que se queda repitiendo lo mismo no termina nunca.
-        "options": {"num_ctx": config.CONTEXTO, "num_predict": config.CONTEXTO // 2, **opciones},
+        "options": {**config.CARGA, "num_predict": config.CONTEXTO // 2, **opciones},
     }
     if herramientas:
         datos["tools"] = herramientas
     if pensar is not None:  # sin esto, cada modelo decide si piensa antes de contestar
         datos["think"] = pensar
+    if logprobs:
+        datos["logprobs"] = True
     if al_token:
         en_vivo = formulas.EnVivo(al_token)
         mensaje = _post("/api/chat", datos, lambda respuesta: _leer_stream(respuesta, en_vivo))
         en_vivo.terminar()
         return _rescatar(mensaje)
-    return _rescatar(_post("/api/chat", datos)["message"])
+    respuesta = _post("/api/chat", datos)
+    mensaje = _rescatar(respuesta["message"])
+    return {**mensaje, "logprobs": respuesta.get("logprobs") or []} if logprobs else mensaje
 
 
 def embeddings(textos):
