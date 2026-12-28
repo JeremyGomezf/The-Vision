@@ -39,7 +39,7 @@ const MI_VOZ = "Mi voz"; // como la llama el servidor
 const microfono = new Microfono();
 const altavoz = new Altavoz(
   async (texto) => (await pedir("/voz", { texto, voz: gustos.quien, velocidad: gustos.velocidad })).arrayBuffer(),
-  () => refrescar(),
+  () => { callado = performance.now(); refrescar(); },
   () => gustos.quien === MI_VOZ,
 );
 let despierta = false, cargando = false, turno = null, permiso = null, entendiendo = false, aviso = "";
@@ -48,6 +48,7 @@ let grupo = "", señalado = ""; // las neuronas que se encargan de este pedido, 
 let zona = "", repetidos = []; // la zona que eligió al empezar, y lo que suele pedir
 let grabando = ""; // «activa» cuando le estás hablando; «espera» en manos libres, hasta oír su nombre
 let hayVoz = true, libres = false, ultimo = "";
+let callado = -1e9; // cuándo terminó de sonar la última frase
 let sobre = 0; // hasta cuándo mostrar que se puede soltar el archivo que están arrastrando
 
 const grabacion = crearGrabacion({
@@ -100,7 +101,8 @@ function estado() {
   if (sobre) return "soltar";
   if (grabando === "activa") return "escuchando";
   if (permiso) return "permiso";
-  if (altavoz.hablando) return "hablando";
+  // Entre una frase y la siguiente sigue hablando: si no, el núcleo iba y venía en cada pausa.
+  if (altavoz.hablando || turno && !trabajando && performance.now() - callado < 4000) return "hablando";
   return entendiendo || turno ? "pensando" : "reposo";
 }
 
@@ -262,6 +264,7 @@ async function preguntar(texto, documentos) {
   haciendo = dicho = señalado = "";
   elegirZona("");
   trabajando = false;
+  callado = -1e9;
   grupo = imagenes.length ? "ver" : documentos ? "palabras" : quienSeEncarga(texto);
   inicio = performance.now();
   const reloj = setInterval(refrescar, 1000);
@@ -283,6 +286,7 @@ async function preguntar(texto, documentos) {
         altavoz.callar();
       } else if (evento.tipo === "frase") {
         if (!permiso) frases.push((dicho = evento.texto)); // la pregunta de un permiso no se repite al volver a escuchar
+        trabajando = false; // ya está contestando
         if (gustos.voz) altavoz.decir(evento.texto);
       } else if (evento.tipo === "paso") {
         haciendo = evento.texto;

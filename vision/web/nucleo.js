@@ -249,7 +249,7 @@ function esfera(veces) {
 const COMUN = `#version 300 es
 precision highp float;
 uniform mat3 giros[${GIROS}];
-uniform float tiempo, nivel, unido, agitacion, apertura, blanco;
+uniform float tiempo, nivel, animo, unido, agitacion, apertura, blanco; // nivel: el volumen de ahora; animo: lo movido que viene todo
 uniform vec3 ondas[${ONDAS}]; // segundos que lleva cada una, su fuerza y si va hacia afuera (1) o hacia adentro (-1)
 uniform float grupos[5];
 const vec3 VIVO = vec3(1., .08, .36), CLARO = vec3(1., .7, .8), VINO = vec3(.62, .03, .4), IMPULSO = vec3(.1, 1., .5);
@@ -263,6 +263,9 @@ float ondaEn(vec3 p) {
   }
   return suma;
 }
+// Una potencia de un número apenas menor que cero no existe, y basta un punto así para que el resplandor deje negra toda la imagen.
+float alza(float x, float n) { return pow(clamp(x, 0., 1.), n); }
+float vaiven(float x) { return .5 + .5 * sin(x); }
 vec3 aclarar(vec3 luz) { return mix(luz, dot(luz, vec3(.45, .3, .3)) * vec3(1.05, .98, 1.02), blanco * .85); }`;
 
 const RUIDO = `
@@ -302,11 +305,11 @@ in vec3 n, p, d;
 in float sale, onda;
 out vec4 color;
 void main() {
-  vec3 q = deDoblez(normalize(d)), cara = normalize(n);
-  float borde = 1. - abs(dot(cara, normalize(vec3(0., 0., ${LEJOS.toFixed(2)}) - p)));
-  float canto = pow(borde, 3.), filo = pow(borde, 12.);
-  float cresta = pow(max(doblez(q), 0.), 22.) + .5 * pow(max(doblez(q * 2.7 + 3.1), 0.), 26.) * max(doblez(q), 0.);
-  float brillo = pow(max(dot(cara, vec3(-.45, .62, .64)), 0.), 7.); // la luz que resbala por un pliegue
+  vec3 q = deDoblez(normalize(d)), cara = n / max(length(n), 1e-6);
+  float borde = clamp(1. - abs(dot(cara, normalize(vec3(0., 0., ${LEJOS.toFixed(2)}) - p))), 0., 1.);
+  float canto = alza(borde, 3.), filo = alza(borde, 12.);
+  float cresta = alza(doblez(q), 22.) + .5 * alza(doblez(q * 2.7 + 3.1), 26.) * max(doblez(q), 0.);
+  float brillo = alza(dot(cara, vec3(-.45, .62, .64)), 7.); // la luz que resbala por un pliegue
   vec3 luz = VINO * (canto * .13 + brillo * .07) + VIVO * (filo + cresta * (.1 + .5 * borde)) + CLARO * (filo * filo * 1.9 + cresta * borde * borde * .7)
     + mix(VIVO, CLARO, .5) * onda * (canto * .7 + cresta * .4 + .015);
   float orilla = smoothstep(0., 1., (1. - borde) / max(fwidth(borde), .0001) * .7); // se apaga justo al terminar: así no se ve dentada
@@ -367,21 +370,21 @@ void main() {
   float d = length(vec2(en.x - clamp(en.x, 0., largo.x), en.y)) / largo.y;
   float a = exp(-d * d * 1.7) * brillo, tapa = 0.;
   vec3 luz;
-  if (tipo < .5) { // los anillos titilan por pedazos, como una lectura que cambia
-    float titila = .62 + .38 * sin(tiempo * (1. + azar * 3.) + azar * 60. + camino * 5.);
-    luz = mix(VINO, VIVO, azar) * mix(.35, 1., titila) * (.75 + agitacion * .5 + nivel * .8) + CLARO * pow(titila, 8.) * .5;
+  if (tipo < .5) { // por los anillos pasa la luz de un lado a otro, despacio
+    float pasa = vaiven(tiempo * (.4 + azar * .7) + azar * 60. + camino * 5.);
+    luz = mix(VINO, VIVO, azar) * mix(.62, 1., pasa) * (.75 + agitacion * .3 + nivel * .4) + CLARO * alza(pasa, 4.) * .22;
   } else if (tipo < 1.5) { // un impulso recorre el nervio, y descansa. Tapa lo de atrás: sumado al magenta se vería blanco
-    float ritmo = tiempo * .4 + azar * 5.;
-    float activo = step(fract(azar * 7.31 + floor(ritmo) * .618), .13 + agitacion * .5 + nivel * .4 + vivo * .4);
+    float ritmo = tiempo * .4 + azar * 5., sorteo = fract(azar * 7.31 + floor(ritmo) * .618);
+    float activo = 1. - smoothstep(-.12, .12, sorteo - (.1 + animo * .5 + vivo * .4)); // entra y sale de a poco, no de golpe
     float x = camino - (1.2 - fract(ritmo) * 1.5), pulso = activo * exp(-x * x * 160.) * smoothstep(.15, .5, brillo);
     luz = mix(mix(VIVO, CLARO, .3 * cerca), VINO, camino * .75) * (.8 + agitacion * .4) * (1. - pulso) + IMPULSO * pulso * 3.2;
     tapa = min(1., pulso * 1.5) * exp(-d * d * .9);
   } else if (tipo < 2.5) {
-    float late = pow(.5 + .5 * sin(tiempo * (1.2 + azar * 2.) + azar * 70.), 8.) * (.5 + agitacion * .5 + vivo * .5);
+    float late = alza(vaiven(tiempo * (.7 + azar) + azar * 70.), 6.) * (.4 + animo * .4 + vivo * .5);
     luz = mix(mix(VIVO, CLARO, exp(-d * d * 3.)) * (.9 + agitacion * .4), IMPULSO * 1.5, late);
     tapa = late * exp(-d * d * 1.2) * min(1., brillo);
-  } else if (tipo < 3.5) luz = mix(CLARO, VIVO, camino) * (1. - camino) * (1.1 + nivel * 2.2 + agitacion * .5);
-  else luz = mix(VIVO, CLARO, azar * azar) * (.35 + .65 * pow(.5 + .5 * sin(tiempo * (.5 + azar) + azar * 50.), 2.));
+  } else if (tipo < 3.5) luz = mix(CLARO, VIVO, camino) * (1. - camino) * (1.1 + nivel * 1.2 + agitacion * .4);
+  else luz = mix(VIVO, CLARO, azar * azar) * (.5 + .5 * alza(vaiven(tiempo * (.4 + azar * .6) + azar * 50.), 2.));
   color = vec4(aclarar(luz) * a, tapa);
 }`;
 
@@ -394,7 +397,7 @@ in vec2 uv; uniform sampler2D foto; uniform vec2 paso; out vec4 color;
 void main() {
   vec3 luz = texture(foto, uv).rgb * .25;
   for (int i = 0; i < 4; i++) luz += texture(foto, uv + paso * vec2(i & 1, i >> 1) * 2. - paso).rgb * .1875;
-  color = vec4(luz, 0.);
+  color = vec4(clamp(luz, 0., 60.), 0.);
 }`;
 const SUBIR_F = `#version 300 es
 precision highp float;
@@ -441,7 +444,7 @@ const ESTADOS = {
   dormido: { unido: 0.12, agitacion: 0, apertura: 0, orden: 0, blanco: 0, vueltas: 0.3, cada: 0, sentido: 1, grupos: NADIE },
   reposo: { unido: 1, agitacion: 0.05, apertura: 0, orden: 0, blanco: 0, vueltas: 1, cada: 5, sentido: 1, grupos: NADIE },
   escuchando: { unido: 1, agitacion: 0.12, apertura: 0, orden: 0.7, blanco: 0, vueltas: 0.5, cada: 0, sentido: -1, grupos: [0, 0, 0.8, 0, 0] },
-  pensando: { unido: 1, agitacion: 0.8, apertura: 0.05, orden: 0, blanco: 0, vueltas: 4, cada: 0.6, sentido: 1, grupos: [0.6, 0, 0.3, 0, 0] },
+  pensando: { unido: 1, agitacion: 0.8, apertura: 0.05, orden: 0, blanco: 0, vueltas: 2.5, cada: 1.1, sentido: 1, grupos: [0.6, 0, 0.3, 0, 0] },
   hablando: { unido: 1, agitacion: 0.2, apertura: 0, orden: 0.2, blanco: 0, vueltas: 1.2, cada: 0, sentido: 1, grupos: [0, 0, 0.5, 0, 0] },
   soltar: { unido: 1, agitacion: 0.4, apertura: 1, orden: 0.3, blanco: 0, vueltas: 2, cada: 0.6, sentido: -1, grupos: [0, 0, 0, 1, 0] },
   permiso: { unido: 1, agitacion: 0, apertura: 0, orden: 1, blanco: 1, vueltas: 0, cada: 0, sentido: 1, grupos: NADIE },
@@ -503,7 +506,7 @@ function armar(gl) {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, foto, 0);
     return { foto, marco, lado: l };
   };
-  const guardadas = new Map(); // la de siempre y la de mientras piensa: hacerlas de nuevo en cada cambio se veía como un parpadeo
+  const guardadas = new Map(); // la de al abrir y la de conversar: hacerlas de nuevo en cada cambio de tamaño se notaba
   function fotos(lado) {
     if (!guardadas.has(lado)) {
       if (guardadas.size > 1) {
@@ -561,7 +564,7 @@ export function crearNucleo(lienzo, nivel) {
 
   const hoja = lienzo.ownerDocument, ventana = hoja.defaultView; // puede estar en la ventanita flotante
   const quieto = matchMedia("(prefers-reduced-motion: reduce)");
-  const ahora = { ...ESTADOS.dormido, unido: 0, nivel: 0, promedio: 0, raton: [0, 0] };
+  const ahora = { ...ESTADOS.dormido, unido: 0, nivel: 0, promedio: 0, animo: 0, raton: [0, 0] };
   const ondas = new Float32Array(ONDAS * 3), giros = new Float32Array(GIROS * 9), angulos = Array(GIROS).fill(0);
   let meta = ESTADOS.dormido, grupo = -1, tiempo = 0, antes = 0, turno = 0, sinOnda = 0, raton = [0, 0], medido = 0, desde = 0;
 
@@ -597,13 +600,14 @@ export function crearNucleo(lienzo, nivel) {
     ahora.unido += Math.max(-paso, Math.min(paso * 0.6, meta.unido - ahora.unido));
 
     const volumen = nivel() || 0, ritmo = quieto.matches ? 0.12 : 1; // un solo «no es un número» dejaba todo en negro
-    ahora.nivel = hacia(ahora.nivel, volumen, volumen > ahora.nivel ? 22 : 7); // sube rápido y baja suave
+    ahora.nivel = hacia(ahora.nivel, volumen, volumen > ahora.nivel ? 9 : 3.5); // sigue la voz, sin dar un golpe de luz en cada sílaba
     ahora.promedio = hacia(ahora.promedio, volumen, 3);
+    ahora.animo = hacia(ahora.animo, ahora.agitacion + volumen * 0.6, 1.2);
     tiempo += paso * ritmo * (0.8 + ahora.agitacion);
     sinOnda += paso;
     for (let i = 0; i < ondas.length; i += 3) if ((ondas[i] += paso) > VIDA) ondas[i + 1] = 0;
-    const golpe = volumen - ahora.promedio; // cada sílaba fuerte levanta una onda
-    if (!quieto.matches && golpe > 0.06 && sinOnda > 0.15) nace(Math.min(1.2, 0.4 + golpe * 2));
+    const golpe = volumen - ahora.promedio; // una sílaba fuerte levanta una onda
+    if (!quieto.matches && golpe > 0.06 && sinOnda > 0.45) nace(Math.min(0.9, 0.35 + golpe * 1.5));
     else if (!quieto.matches && meta.cada && sinOnda > meta.cada) nace(meta.cada > 2 ? 0.45 : 0.8);
 
     const [mx, my] = ahora.raton, suelto = 1 - ahora.orden;
@@ -619,9 +623,8 @@ export function crearNucleo(lienzo, nivel) {
   function dibujar(instante) {
     ventana.requestAnimationFrame(dibujar);
     const paso = Math.min((instante - antes) / 1000, 0.1); // cada ventana lleva su propio reloj: por eso empieza en 0
-    // Mientras piensa va a la mitad de cuadros y con menos detalle: la PC es para el modelo.
-    const piensa = meta === ESTADOS.pensando;
-    if (paso < (piensa || !hoja.hasFocus() ? 0.03 : 0.012)) return;
+    // Mientras piensa va a la mitad de cuadros: la PC es para el modelo. El detalle no cambia, que se notaba en cada salto.
+    if (paso < (meta === ESTADOS.pensando || !hoja.hasFocus() ? 0.03 : 0.012)) return;
     antes = instante;
     avanzar(paso);
 
@@ -631,15 +634,14 @@ export function crearNucleo(lienzo, nivel) {
     const justo = Math.max(16, Math.round(Math.min(1100, lienzo.clientWidth * Math.min(ventana.devicePixelRatio, 2)) / 4) * 4);
     if (justo !== medido) [medido, desde] = [justo, instante];
     if (lienzo.width !== medido && (instante - desde > 200 || lienzo.width === 300)) lienzo.width = lienzo.height = medido;
-    const entero = lienzo.width, lado = piensa ? Math.round(Math.max(entero * 0.7, Math.min(entero, 300))) : entero;
-    const { pinta, deVelo, deTrazos, vacio, caras, cuantos } = pieza, todas = pieza.fotos(lado);
+    const lado = lienzo.width, { pinta, deVelo, deTrazos, vacio, caras, cuantos } = pieza, todas = pieza.fotos(lado);
     gl.bindFramebuffer(gl.FRAMEBUFFER, todas[0].marco);
     gl.viewport(0, 0, lado, lado);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND);
     for (const { p, u } of [pinta.velo, pinta.trazo]) {
       gl.useProgram(p);
-      for (const dato of ["nivel", "unido", "agitacion", "apertura", "blanco"]) gl.uniform1f(u[dato] ?? null, ahora[dato]);
+      for (const dato of ["nivel", "animo", "unido", "agitacion", "apertura", "blanco"]) gl.uniform1f(u[dato] ?? null, ahora[dato]);
       gl.uniform1f(u.tiempo, tiempo);
       gl.uniform1fv(u.grupos ?? null, ahora.grupos);
       gl.uniform3fv(u.ondas, ondas);

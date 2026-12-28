@@ -140,7 +140,7 @@ main { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax
   inset: 6%;
   border-radius: 50%;
   background: radial-gradient(closest-side, var(--holograma), transparent);
-  opacity: calc(.07 + var(--nivel) * .22);
+  opacity: calc(.07 + var(--nivel) * .12);
 }
 
 #nucleo canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
