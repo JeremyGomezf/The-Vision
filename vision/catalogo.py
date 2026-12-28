@@ -50,8 +50,13 @@ class Catalogo:
             dice = " ".join(raices(f"{palabras_de(direccion)} {titulo} {resumen} {tema}"))
             (con_titulo if titulo else sin_titulo).append((_fila(direccion), dice, direccion, titulo, resumen, fecha, sitio))
         with self.db as db:
-            for si_ya_esta, filas in ("IGNORE", sin_titulo), ("REPLACE", con_titulo):
-                db.executemany(f"INSERT OR {si_ya_esta} INTO paginas(rowid, raices, direccion, titulo, resumen, fecha, sitio) VALUES (?,?,?,?,?,?,?)", filas)
+            # La que trae título reemplaza a la que ya estaba; la que no, solo entra si es nueva. No sirve «INSERT OR IGNORE»: con un
+            # índice FTS5, el SQLite que trae Python 3.10 en Windows contesta con un error.
+            db.executemany("DELETE FROM paginas WHERE rowid = ?", [fila[:1] for fila in con_titulo])
+            db.executemany(
+                "INSERT INTO paginas(rowid, raices, direccion, titulo, resumen, fecha, sitio) SELECT ?,?,?,?,?,?,?"
+                " WHERE NOT EXISTS (SELECT 1 FROM paginas_docsize WHERE id = ?)", [(*fila, fila[0]) for fila in con_titulo + sin_titulo],
+            )
 
     def quitar(self, direccion):
         """Ya no existe."""

@@ -28,6 +28,8 @@ class ElIndice(unittest.TestCase):
         self.assertEqual(self.catalogo.cuantas(), 1)
         self.catalogo.quitar(pagina)
         self.assertEqual(self.catalogo.cuantas(), 0)
+        self.catalogo.anotar("a.com", "noticias", [(pagina, "2026-12-27", titulo, "") for titulo in ("", "El volcán despierta", "")])  # juntas
+        self.assertEqual([fila[1] for fila in self.catalogo.buscar(["nota"])], ["El volcán despierta"])
 
     def test_primero_lo_que_mas_coincide_o_lo_mas_nuevo(self):
         self.catalogo.anotar("a.com", "", [("https://a.com/lluvia", "2026-12-01", "", ""), ("https://a.com/lluvia-en-machala", "2026-12-20", "", "")])
