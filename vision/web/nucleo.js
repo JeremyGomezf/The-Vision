@@ -461,14 +461,8 @@ function formas() {
   return (hecho = { velo: esfera(5), trazos: new Float32Array(t.datos) });
 }
 
-/**
- * Dibuja el núcleo en `lienzo`. `nivel()` devuelve el volumen de 0 a 1.
- * Devuelve la función que cambia de estado: `mover("pensando", "cuentas")`. `mover.lugar(grupo)` dice dónde se ve cada uno.
- */
-export function crearNucleo(lienzo, nivel) {
-  // «low-power»: en las laptops con dos tarjetas deja la potente libre para los modelos.
-  const gl = lienzo.getContext("webgl2", { antialias: false, powerPreference: "low-power" });
-  if (!gl) return Object.assign(() => {}, { lugar: () => null }); // sin WebGL queda el resplandor de la hoja de estilos
+/** Todo lo que vive en la tarjeta gráfica. Si ella se reinicia se pierde, y hay que armarlo otra vez. */
+function armar(gl) {
   const conRango = gl.getExtension("EXT_color_buffer_float") ?? gl.getExtension("EXT_color_buffer_half_float");
   const { velo, trazos } = formas();
   const pinta = { velo: programa(gl, VELO_V, VELO_F), trazo: programa(gl, TRAZO_V, TRAZO_F),
@@ -499,34 +493,81 @@ export function crearNucleo(lienzo, nivel) {
 
   // El dibujo va primero a una foto con más rango de luz; de ella sale el resplandor, cada vez más chico y más borroso.
   // Sin suavizado de la tarjeta, que tardaba cuatro veces más: cada trazo ya trae sus bordes suaves.
-  let fotos = null;
-  function preparar(lado) {
-    if (fotos?.lado === lado) return;
-    for (const f of fotos?.todas ?? []) { gl.deleteTexture(f.foto); gl.deleteFramebuffer(f.marco); }
-    const formato = conRango ? gl.RGBA16F : gl.RGBA8;
-    const nueva = (l) => {
-      const foto = gl.createTexture(), marco = gl.createFramebuffer();
-      gl.bindTexture(gl.TEXTURE_2D, foto);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, formato, l, l);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      for (const eje of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, eje, gl.CLAMP_TO_EDGE);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, marco);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, foto, 0);
-      return { foto, marco, lado: l };
-    };
-    const todas = [nueva(lado)];
-    for (let l = lado >> 1; l > 6 && todas.length < 7; l >>= 1) todas.push(nueva(l));
-    fotos = { lado, todas };
+  const nueva = (l) => {
+    const foto = gl.createTexture(), marco = gl.createFramebuffer();
+    gl.bindTexture(gl.TEXTURE_2D, foto);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, conRango ? gl.RGBA16F : gl.RGBA8, l, l);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    for (const eje of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, eje, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, marco);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, foto, 0);
+    return { foto, marco, lado: l };
+  };
+  const guardadas = new Map(); // la de siempre y la de mientras piensa: hacerlas de nuevo en cada cambio se veía como un parpadeo
+  function fotos(lado) {
+    if (!guardadas.has(lado)) {
+      if (guardadas.size > 1) {
+        for (const { foto, marco } of [...guardadas.values()].flat()) { gl.deleteTexture(foto); gl.deleteFramebuffer(marco); }
+        guardadas.clear();
+      }
+      const todas = [nueva(lado)];
+      for (let l = lado >> 1; l > 6 && todas.length < 7; l >>= 1) todas.push(nueva(l));
+      guardadas.set(lado, todas);
+    }
+    return guardadas.get(lado);
   }
+  return { pinta, deVelo, deTrazos, vacio, fotos, caras: velo.caras.length, cuantos: trazos.length / 14 };
+}
+
+/**
+ * Dibuja el núcleo en `lienzo`. `nivel()` devuelve el volumen de 0 a 1.
+ * Devuelve la función que cambia de estado: `mover("pensando", "cuentas")`. `mover.lugar(grupo)` dice dónde se ve cada uno.
+ */
+export function crearNucleo(lienzo, nivel) {
+  // «low-power»: en las laptops con dos tarjetas deja la potente libre para los modelos.
+  const abrir = () => lienzo.getContext("webgl2", { antialias: false, powerPreference: "low-power" });
+  let gl = abrir(), pieza = gl && armar(gl);
+  if (!gl) return Object.assign(() => {}, { lugar: () => null }); // sin WebGL queda el resplandor de la hoja de estilos
+
+  // Con la PC muy ocupada, Windows o Chrome pueden reiniciar la tarjeta gráfica: el dibujo quedaba en negro hasta abrir la ventana
+  // otra vez. Mientras vuelve se ve el resplandor de la hoja de estilos.
+  function vigilar() {
+    lienzo.addEventListener("webglcontextlost", (evento) => {
+      evento.preventDefault(); // sin esto no la devuelven
+      pieza = null;
+      lienzo.style.visibility = "hidden";
+      setTimeout(() => { if (!pieza) estrenar(); }, 4000);
+    });
+    lienzo.addEventListener("webglcontextrestored", revivir);
+  }
+  function revivir() {
+    try {
+      pieza = armar(gl);
+    } catch { // se volvió a caer mientras se armaba
+      pieza = null;
+    }
+  }
+  /** Si no la devolvieron, con un lienzo nuevo. Si tampoco se puede, se prueba más tarde. */
+  function estrenar() {
+    const nuevo = lienzo.cloneNode();
+    nuevo.style.visibility = "hidden";
+    lienzo.replaceWith(nuevo);
+    lienzo = nuevo;
+    vigilar();
+    if ((gl = abrir())) revivir();
+    if (!pieza) setTimeout(() => { if (!pieza) estrenar(); }, 15000);
+  }
+  vigilar();
 
   const hoja = lienzo.ownerDocument, ventana = hoja.defaultView; // puede estar en la ventanita flotante
   const quieto = matchMedia("(prefers-reduced-motion: reduce)");
   const ahora = { ...ESTADOS.dormido, unido: 0, nivel: 0, promedio: 0, raton: [0, 0] };
   const ondas = new Float32Array(ONDAS * 3), giros = new Float32Array(GIROS * 9), angulos = Array(GIROS).fill(0);
-  let meta = ESTADOS.dormido, grupo = -1, tiempo = 0, antes = 0, turno = 0, sinOnda = 0, raton = [0, 0];
+  let meta = ESTADOS.dormido, grupo = -1, tiempo = 0, antes = 0, turno = 0, sinOnda = 0, raton = [0, 0], medido = 0, desde = 0;
 
   ventana.addEventListener("pointermove", ({ clientX, clientY }) => { // mira hacia donde está el cursor
     const { x, y, width } = lienzo.getBoundingClientRect();
+    if (!width) return;
     raton = [(clientX - x) / width - 0.5, (clientY - y) / width - 0.5].map((v) => Math.max(-0.6, Math.min(0.6, v)));
   });
   hoja.addEventListener("pointerleave", () => { raton = [0, 0]; });
@@ -555,7 +596,7 @@ export function crearNucleo(lienzo, nivel) {
     ahora.raton = ahora.raton.map((v, i) => hacia(v, raton[i], 4));
     ahora.unido += Math.max(-paso, Math.min(paso * 0.6, meta.unido - ahora.unido));
 
-    const volumen = nivel(), ritmo = quieto.matches ? 0.12 : 1;
+    const volumen = nivel() || 0, ritmo = quieto.matches ? 0.12 : 1; // un solo «no es un número» dejaba todo en negro
     ahora.nivel = hacia(ahora.nivel, volumen, volumen > ahora.nivel ? 22 : 7); // sube rápido y baja suave
     ahora.promedio = hacia(ahora.promedio, volumen, 3);
     tiempo += paso * ritmo * (0.8 + ahora.agitacion);
@@ -584,11 +625,14 @@ export function crearNucleo(lienzo, nivel) {
     antes = instante;
     avanzar(paso);
 
-    const entero = Math.min(1100, lienzo.clientWidth * Math.min(ventana.devicePixelRatio, 2));
-    const lado = Math.max(16, Math.round(piensa ? Math.max(entero * 0.7, Math.min(entero, 300)) : entero));
-    if (lienzo.width !== lado) lienzo.width = lienzo.height = lado;
-    preparar(lado);
-    const { todas } = fotos;
+    if (!pieza) return;
+
+    // El tamaño del lienzo cambia solo cuando la ventana ya se quedó quieta: al estirarla se borraba en cada cuadro.
+    const justo = Math.max(16, Math.round(Math.min(1100, lienzo.clientWidth * Math.min(ventana.devicePixelRatio, 2)) / 4) * 4);
+    if (justo !== medido) [medido, desde] = [justo, instante];
+    if (lienzo.width !== medido && (instante - desde > 200 || lienzo.width === 300)) lienzo.width = lienzo.height = medido;
+    const entero = lienzo.width, lado = piensa ? Math.round(Math.max(entero * 0.7, Math.min(entero, 300))) : entero;
+    const { pinta, deVelo, deTrazos, vacio, caras, cuantos } = pieza, todas = pieza.fotos(lado);
     gl.bindFramebuffer(gl.FRAMEBUFFER, todas[0].marco);
     gl.viewport(0, 0, lado, lado);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -604,13 +648,13 @@ export function crearNucleo(lienzo, nivel) {
         gl.bindVertexArray(deVelo);
         for (const capa of [0, 1]) {
           gl.uniform1f(u.capa, capa);
-          gl.drawElements(gl.TRIANGLES, velo.caras.length, gl.UNSIGNED_SHORT, 0);
+          gl.drawElements(gl.TRIANGLES, caras, gl.UNSIGNED_SHORT, 0);
         }
       } else {
         gl.bindVertexArray(deTrazos);
         gl.uniform2f(u.tamano, lado, lado);
         gl.uniform1f(u.grosor, lado / 620);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, trazos.length / 14);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, cuantos);
       }
     }
     gl.bindVertexArray(vacio);
@@ -623,6 +667,7 @@ export function crearNucleo(lienzo, nivel) {
     gl.uniform1i(pinta.final.u.resplandor, 1);
     gl.uniform1f(pinta.final.u.halo, 0.2 + ahora.nivel * 0.12);
     pasada(pinta.final, todas[0], null, false);
+    if (lienzo.style.visibility) lienzo.style.visibility = ""; // ya hay algo que mostrar
     lienzo.parentElement.style.setProperty("--nivel", ahora.nivel.toFixed(3));
   }
   ventana.requestAnimationFrame(dibujar);

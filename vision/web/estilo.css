@@ -132,7 +132,6 @@ main { position: relative; display: grid; grid-template: minmax(0, 1fr) / minmax
   aspect-ratio: 1;
   border-radius: 50%;
   touch-action: none;
-  view-transition-name: nucleo;
 }
 
 #nucleo::before {
@@ -287,7 +286,7 @@ th { font-family: var(--titulos); font-weight: 600; }
 #charla > .acciones { display: flex; gap: .1rem; margin: 0 0 -.5rem 1.7rem; padding-top: .1rem; color: var(--tenue); }
 .acciones button { display: grid; place-items: center; width: 2rem; height: 2rem; margin-left: -.45rem; font-size: .8rem; opacity: 0; transition: opacity .15s, color .15s; }
 .acciones button + button { margin-left: 0; }
-:is(.acciones:hover, .acciones:focus-within, .suyo:hover + .acciones, .acciones:last-child, .acciones:has(+ .ideas)) button { opacity: 1; }
+:is(.acciones:hover, .acciones:focus-within, .suyo:hover + .acciones, .suyo:hover + .fuentes + .acciones, .fuentes:hover + .acciones, .acciones:last-child, .acciones:has(+ .ideas)) button { opacity: 1; }
 .acciones button:hover { color: var(--amarillo); }
 .acciones .hecho { color: var(--verde-claro) !important; }
 
@@ -317,6 +316,11 @@ th { font-family: var(--titulos); font-weight: 600; }
 }
 
 #bajar:hover { border-color: var(--amarillo); }
+
+/* De dónde lo sacó: a la vista, pero sin competir con la respuesta. */
+#charla > .fuentes { display: flex; flex-wrap: wrap; gap: 0 .9rem; margin: .35rem 0 0 1.7rem; color: var(--tenue); font-size: .85rem; line-height: 1.5rem; }
+.fuentes a { max-width: 100%; overflow: hidden; color: inherit; text-overflow: ellipsis; text-underline-offset: .2em; white-space: nowrap; }
+.fuentes a:hover { color: var(--amarillo); }
 
 .ideas { display: flex; flex-wrap: wrap; gap: .5rem; }
 .ideas button { text-align: left; }
@@ -522,8 +526,6 @@ body[data-estado="escuchando"] #hablar { box-shadow: 0 0 0 3px var(--fondo), 0 0
   .con-charla main::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(40% + 1.5rem); width: 1px; background: linear-gradient(transparent, var(--rojo) 3rem calc(100% - 3rem), transparent); }
   #charla > *::after { display: none; }
 }
-
-::view-transition-group(*) { animation-duration: .5s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation-duration: 1ms !important; }

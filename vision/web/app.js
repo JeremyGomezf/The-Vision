@@ -62,7 +62,7 @@ const SE_ENCARGA = {
   cuentas: /\d\s*(%|[-+*/x×÷]\s*\d)|\b(cu[aá]nt[oa]s?|calcula|suma|promedio|tabla|excel|kilos|libras)/i,
   crear: /\b(haz|h[aá]zme|crea|escribe|programa|program|planific|corrig|revisando|guarda|cambia|ejecut|dise[nñ]a|dibuja)/i,
   pc: /\b(pc|computadora|volumen|brillo|abre|abr[ií]|cierra|minimiza|apaga|reinicia|suspende|bloquea|m[uú]sica|la hora|carpeta)\b/i,
-  palabras: /\b(qu[eé]|qui[eé]n|expl[ií]ca|resum|le[ií]|leyendo|busqu[eé]|documento|apuntes|gu[ií]a)/i,
+  palabras: /\b(qu[eé]|qui[eé]n|cu[aá]ndo|d[oó]nde|expl[ií]ca|resum|le[ií]|leyendo|bus[cq]|documento|apuntes|gu[ií]a)/i,
 };
 const quienSeEncarga = (texto) => Object.keys(SE_ENCARGA).find((cual) => SE_ENCARGA[cual].test(texto)) ?? "";
 
@@ -141,9 +141,15 @@ const calma = matchMedia("(prefers-reduced-motion: reduce)");
 /** Con la primera línea, el núcleo se encoge y se mueve para dejarle lugar a la conversación. */
 function conCharla(hay) {
   if (document.body.classList.contains("con-charla") === hay) return;
-  const cambiar = () => { document.body.classList.toggle("con-charla", hay); refrescar(); bajar(true); };
-  if (!document.startViewTransition || calma.matches || document.hidden) return cambiar();
-  document.startViewTransition(cambiar).ready.catch(() => {}); // si cambian el tamaño de la ventana, se salta la animación
+  const nucleo = $("nucleo"), antes = nucleo.getBoundingClientRect();
+  document.body.classList.toggle("con-charla", hay);
+  refrescar();
+  bajar(true);
+  const { x, y, width } = nucleo.getBoundingClientRect();
+  if (calma.matches || document.hidden || !width) return;
+  // Se mueve el mismo dibujo. Con una transición de la página, el navegador le tomaba fotos y parpadeaba.
+  const desde = `translate(${antes.x - x}px, ${antes.y - y}px) scale(${antes.width / width})`;
+  nucleo.animate({ transform: [desde, "none"], transformOrigin: ["0 0", "0 0"] }, { duration: 500, easing: "cubic-bezier(.2, .8, .2, 1)" });
 }
 
 function poner(nodo) {
@@ -170,6 +176,22 @@ function agregarAcciones(texto, frases) {
   repite.hidden = !hayVoz || !frases.length;
   repite.onclick = () => { altavoz.callar(); frases.forEach((frase) => altavoz.decir(frase)); refrescar(); };
   poner(acciones);
+}
+
+/** De dónde lo sacó. Se abren en el navegador de siempre, no en esta ventana. */
+function agregarFuentes(paginas) {
+  const caja = crear("nav", "fuentes");
+  caja.ariaLabel = "Fuentes";
+  paginas.forEach(({ titulo, direccion, sitio }, i) => {
+    const texto = paginas.length > 3 ? `${i + 1}. ${sitio}` : titulo && titulo !== sitio ? `${titulo} · ${sitio}` : sitio; // los titulares ya se leen arriba
+    const enlace = Object.assign(crear("a", "", texto), { href: direccion, title: titulo });
+    enlace.onclick = (evento) => {
+      evento.preventDefault();
+      pedir("/enlace", { direccion }).catch((error) => avisar(error.message));
+    };
+    caja.append(enlace);
+  });
+  poner(caja);
 }
 
 /** Sigue la respuesta, salvo que la persona haya subido a leer algo. */
@@ -242,6 +264,8 @@ async function preguntar(texto, documentos) {
       } else if (evento.tipo === "permiso") {
         mostrarPermiso(evento);
         [nodo, escrito, frases] = [null, "", []];
+      } else if (evento.tipo === "fuentes") {
+        agregarFuentes(evento.paginas);
       } else if (evento.tipo === "ideas") {
         ideas = evento.opciones;
       } else if (evento.tipo === "gusto") { // «habla más despacio»: la respuesta ya suena así

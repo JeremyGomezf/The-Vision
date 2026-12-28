@@ -3,7 +3,8 @@
 const $ = (id) => document.getElementById(id);
 
 export const gustos = {
-  voz: true, quien: "", velocidad: 0, letra: 100, pensar: false, ...JSON.parse(localStorage.gustos ?? "{}"),
+  quien: "", velocidad: 0, letra: 100, pensar: false, ...JSON.parse(localStorage.gustos ?? "{}"),
+  voz: false, // cada vez empieza callado: la voz se enciende cuando la quieras escuchar
 };
 
 export function guardar(cambios = {}) {
