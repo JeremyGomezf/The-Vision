@@ -128,6 +128,13 @@ class Seguridad(Ventana):
             with self.subTest(ruta):
                 self.assertEqual(self.pedir(ruta).status, 404)
 
+    def test_la_ventana_no_hace_zoom(self):
+        """Ni la grande ni la flotante, ni con los dedos: se agrandaba sin querer."""
+        for archivo in "app.js", "flotante.js":
+            with self.subTest(archivo):
+                self.assertIn("sinZoom(", self.pedir(f"/{archivo}").read().decode())
+        self.assertIn("touch-action: pan-x pan-y", self.pedir("/estilo.css").read().decode())
+
     def test_la_pagina_no_usa_nada_de_internet(self):
         self.assertIn("default-src 'none'", self.pedir("/").getheader("Content-Security-Policy"))
         for archivo in app.WEB.iterdir():

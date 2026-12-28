@@ -32,7 +32,10 @@
 
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
-html { container: ventana / inline-size; } /* con @container, los rem siguen el tamaño de letra que elija la persona */
+html {
+  container: ventana / inline-size; /* con @container, los rem siguen el tamaño de letra que elija la persona */
+  touch-action: pan-x pan-y; /* con los dedos se desliza, pero no se acerca */
+}
 ::selection { background: var(--amarillo); color: var(--sobre-aviso); }
 
 body {

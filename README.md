@@ -60,7 +60,7 @@ Pídele las cosas con tus palabras, sin comandos:
 - **Recordar:** «recuerda que mi examen es el viernes», «¿qué tengo pendiente?», «olvida lo del examen». Anota la fecha
   entera y sabe cuánto falta. No suena como una alarma: al abrir la ventana muestra lo de hoy y lo de mañana.
 - **A tu gusto:** «habla más despacio», «cambia tu voz», «pon la letra más grande». También está en Ajustes. La voz empieza
-  apagada cada vez que se abre: se prende con el botón «Voz».
+  apagada cada vez que se abre: se prende con el botón «Voz». La ventana no hace zoom, para que no se agrande sin querer.
 
 Los permisos se dan siempre con un clic, nunca con la voz: así una tele encendida no puede aprobar nada. «Sí a toda la tarea»
 aprueba de una vez los demás cambios de ese pedido dentro de `trabajo`, que siempre tienen respaldo.

@@ -8,6 +8,7 @@ import { crearGrabacion } from "./mi-voz.js";
 import { crearNucleo } from "./nucleo.js";
 import { unirRotulos } from "./rotulos.js";
 import { Altavoz, Microfono } from "./sonido.js";
+import { sinZoom } from "./zoom.js";
 
 const $ = (id) => document.getElementById(id);
 const charla = $("charla"), campo = $("texto"), fotos = $("fotos");
@@ -702,6 +703,7 @@ addEventListener("keydown", (evento) => {
   }
 });
 addEventListener("keyup", teclas);
+sinZoom(window);
 // Con el ratón, el botón no se queda con la barra espaciadora.
 addEventListener("click", (evento) => { if (evento.detail) evento.target.closest?.("button")?.blur(); });
 

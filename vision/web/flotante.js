@@ -1,6 +1,7 @@
 // El núcleo en una ventanita que queda encima de las demás, para hablarle sin cambiar de programa.
 
 import { crearNucleo } from "./nucleo.js";
+import { sinZoom } from "./zoom.js";
 
 export const sePuedeFlotar = "documentPictureInPicture" in window;
 
@@ -29,6 +30,7 @@ export async function flotar({ nivel, presionar, soltar, teclas, alCerrar }) {
   ventana.addEventListener("keydown", teclas);
   ventana.addEventListener("keyup", teclas);
   ventana.addEventListener("pagehide", alCerrar);
+  sinZoom(ventana);
 
   return (estado, texto, detalle, grupo) => {
     hoja.body.dataset.estado = estado;
