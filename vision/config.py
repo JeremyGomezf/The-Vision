@@ -29,6 +29,7 @@ INTERNET = os.environ.get("VISION_INTERNET", "si") != "no"  # con «no» contest
 CONTACTO = os.environ.get("VISION_CONTACTO", "").strip()
 DOCUMENTOS = RAIZ / "documentos"  # lo que la IA puede leer como referencia
 TRABAJO = RAIZ / "trabajo"  # única carpeta donde el agente toca archivos
+MI_VOZ = Path(os.environ.get("VISION_MI_VOZ", RAIZ / "mi-voz"))  # las grabaciones con que habla con tu voz; no se suben a Git
 BASE_DATOS = RAIZ / "vision.db"
 BUSCADOR = RAIZ / "buscador.db"  # el índice del buscador: se vuelve a hacer solo si lo borras
 IDENTIDAD = RAIZ / "identidad.md"  # quién es y cómo habla: se cambia ahí, no en el código

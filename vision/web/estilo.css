@@ -340,7 +340,9 @@ th { font-family: var(--titulos); font-weight: 600; }
 
 h2 { font: 600 1.25rem/1.75rem var(--titulos); }
 .avance { color: var(--tenue); font-size: .92rem; font-variant-numeric: tabular-nums; }
-progress { width: 100%; height: .4rem; accent-color: var(--amarillo); }
+progress { appearance: none; width: 100%; height: .25rem; border: 0; }
+::-webkit-progress-bar { border-radius: 2px; background: var(--linea); }
+::-webkit-progress-value { border-radius: 2px; background: var(--amarillo); transition: width .3s var(--suave); }
 .detalle { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; font-size: .93rem; }
 .detalle:empty { display: none; }
 .detalle pre { max-height: 38dvh; padding: .75rem; border-radius: var(--esquina); background: var(--fondo); color: var(--texto); }
@@ -499,6 +501,19 @@ body[data-estado="escuchando"] #hablar { box-shadow: 0 0 0 3px var(--fondo), 0 0
   .teclas button { grid-auto-flow: column; align-items: center; gap: .5rem; min-height: 2.5rem; padding: 0 .75rem; font-size: .875rem; line-height: 1.25rem; }
   #pensar { margin-left: .5rem; }
 }
+
+/* --- Grabar tu voz: arriba te escucha y abajo está lo que lees */
+
+.grabando-voz :is(.rotulo, #lamina > svg, #agenda, .bandeja, #pedido, header button) { display: none; }
+.grabando-voz #nucleo { --lado: min(98cqw, 100cqh); top: 0; }
+.grabando-voz header { min-height: calc(3rem + 1px); }
+#grabacion { display: grid; gap: 1rem; width: min(100%, 44rem); margin: 0 auto; padding: .25rem 1rem 1rem; }
+.cuenta { display: flex; align-items: center; gap: .75rem; color: var(--tenue); font: .875rem/1.25rem var(--titulos); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#grabacion ul { display: grid; gap: .5rem; padding-left: 1.25rem; }
+#grabacion li::marker { color: var(--rojo-claro); }
+.frase { display: grid; align-content: center; min-height: 9rem; font: 400 1.75rem/2.25rem var(--titulos); text-align: center; text-wrap: balance; animation: aparecer .3s var(--suave); }
+#grabacion:not([data-paso="inicio"]) ul, #grabacion:not([data-paso="leer"]) .frase { display: none; }
+button:disabled { opacity: .4; pointer-events: none; }
 
 /* --- Ventana angosta: el núcleo y su estado en una fila, para que quede más lugar donde leer */
 

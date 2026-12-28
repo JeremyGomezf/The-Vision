@@ -14,21 +14,36 @@ export function guardar(cambios = {}) {
 }
 
 /** «Habla más despacio», «cambia tu voz»: lo mismo que mover los controles, pero pedido en la conversación. */
-export function acomodar({ velocidad = 0, letra = 0, otra = false, voz = gustos.voz, pensar = gustos.pensar }) {
+export function acomodar({ velocidad = 0, letra = 0, otra = false, voz = gustos.voz, pensar = gustos.pensar, quien: cual }) {
   $("velocidad").value = gustos.velocidad + velocidad; // el control no deja pasarse de sus límites
   $("letra").value = gustos.letra + letra;
   const quien = $("quien");
-  if (otra) quien.selectedIndex = (quien.selectedIndex + 1) % quien.length;
+  if (otra) quien.selectedIndex = (quien.selectedIndex + 1) % (quien.length - 1); // la última es para grabar la tuya
+  if (cual) { // la suya: con ella lista, las demás ya no hacen falta
+    quien.replaceChildren(new Option(cual), new Option("Leer más frases…", "grabar"));
+    quien.value = cual;
+  }
   guardar({ voz, pensar, quien: quien.value, velocidad: Number($("velocidad").value), letra: Number($("letra").value) });
 }
 
-/** `probar()` dice una frase con la voz elegida; `olvidar()` borra lo guardado. */
-export function prepararAjustes({ voces }, probar, olvidar) {
-  $("quien").append(...voces.map((nombre) => new Option(nombre)));
-  $("quien").value = voces.includes(gustos.quien) ? gustos.quien : voces[0];
+/** `probar()` dice una frase con la voz elegida; `olvidar()` borra lo guardado, y `grabar()` empieza a grabar la voz de la persona. */
+export function prepararAjustes({ voces }, probar, olvidar, grabar) {
+  const elegida = voces.includes(gustos.quien) ? gustos.quien : voces[0] ?? "";
+  const suya = voces.includes("Mi voz"); // como la llama el servidor
+  $("quien").append(...voces.map((nombre) => new Option(nombre)), new Option(suya ? "Leer más frases…" : "Grabar mi voz…", "grabar"));
+  $("quien").value = elegida;
+  if (elegida) guardar({ quien: elegida });
   $("velocidad").value = gustos.velocidad;
   $("letra").value = gustos.letra;
-  $("quien").onchange = () => { guardar({ quien: $("quien").value }); probar(); };
+  $("quien").onchange = () => {
+    if ($("quien").value !== "grabar") {
+      guardar({ quien: $("quien").value });
+      return probar();
+    }
+    $("quien").value = gustos.quien;
+    $("ajustes").close();
+    grabar();
+  };
   $("velocidad").onchange = () => { guardar({ velocidad: Number($("velocidad").value) }); probar(); };
   $("letra").oninput = () => guardar({ letra: Number($("letra").value) });
   $("abrir-ajustes").onclick = () => $("ajustes").showModal();

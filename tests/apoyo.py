@@ -12,6 +12,7 @@ from vision import agente, config, internet
 
 
 config.MI_IDENTIDAD = Path("no-existe.md")  # que las pruebas den lo mismo en todas las PC
+config.MI_VOZ = Path("no-existe")  # tampoco con la voz de quien las corre
 config.INTERNET = False  # las que buscan lo encienden, con páginas de mentira…
 config.BUSCADOR = Path(tempfile.gettempdir()) / f"vision-pruebas-{os.getpid()}.db"  # …y sin tocar el índice de nadie
 atexit.register(lambda: [ruta.unlink(missing_ok=True) for ruta in config.BUSCADOR.parent.glob(f"{config.BUSCADOR.name}*")])

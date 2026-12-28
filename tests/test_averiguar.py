@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from tests import apoyo
+import apoyo
 from vision import al_momento, averiguar, buscador, certeza, config, internet, ollama
 from vision.averiguar import Duda
 from vision.texto import normalizar

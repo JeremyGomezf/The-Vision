@@ -6,12 +6,13 @@ import re
 import socket
 import threading
 import time
+from array import array
 from datetime import date
 from unittest.mock import Mock, patch
 from urllib.parse import quote
 
 from apoyo import ConCarpeta, sin_apertura
-from vision import agente, app, averiguar, certeza, computadora, config, lector, motor, oido, ollama, programador, tablas
+from vision import agente, app, averiguar, certeza, computadora, config, lector, mi_voz, motor, oido, ollama, programador, senal, tablas
 from vision.memoria import Memoria
 from vision.texto import normalizar, palabras
 from vision.voz import ErrorVoz
@@ -52,7 +53,7 @@ class Ventana(ConCarpeta):
         super().setUp()
         for objeto, nombre, valor in (
             (config, "BASE_DATOS", self.carpeta / ".vision" / "prueba.db"),
-            (config, "DOCUMENTOS", self.carpeta / ".vision"),
+            (config, "DOCUMENTOS", self.carpeta / ".vision"), (config, "MI_VOZ", self.carpeta / ".vision" / "mi-voz"),
             (app, "LATIDO", 0.05),
             (motor, "instalados", lambda: self.instalados), (motor, "encender", Mock(return_value=None)),
             (motor, "cargar", Mock()), (motor, "soltar", Mock()), (motor, "hacer_propio", Mock()), (computadora, "memoria", lambda: None),
@@ -113,9 +114,9 @@ class Seguridad(Ventana):
             {"Host": "malo.com"}, {"Host": f"malo.com:{self.puerto}"},
         ):
             with self.subTest(intrusa):
-                self.assertEqual(self.pedir("/estado", **intrusa).status, 404)
+                self.assertEqual((self.pedir("/estado", **intrusa).status, self.pedir("/frases", **intrusa).status), (404, 404))
                 for ruta in (
-                    "/mensaje", "/oir", "/voz", "/permiso", "/detener", "/descargar", "/cargar", "/documento", "/abrir",
+                    "/mensaje", "/oir", "/voz", "/permiso", "/detener", "/descargar", "/cargar", "/documento", "/abrir", "/enlace", "/grabacion", "/armar",
                 ):
                     self.assertEqual(self.pedir(ruta, {"texto": "/olvidar"}, **intrusa).status, 403)
         self.assertEqual(self.pedir("/", Host="malo.com").status, 404)
@@ -737,6 +738,47 @@ class Audio(Ventana):
         self.voz.sintetizar.side_effect = ErrorVoz("No hay voz en español")
         respuesta = self.pedir("/voz", {"texto": "Hola."})
         self.assertEqual((respuesta.status, json.load(respuesta)), (503, {"error": "No hay voz en español"}))
+
+    def test_graba_su_voz_frase_por_frase(self):
+        datos = json.load(self.pedir("/frases"))
+        self.assertEqual((datos["frases"], datos["hechas"], len(datos["segundos"])), (mi_voz.FRASES, [], len(mi_voz.FRASES)))
+        self.assertLess(datos["minimo"], datos["bastante"])
+        frase = quote("Hola, ¿en qué te ayudo?")
+        callada = senal.escribir(array("h", [0] * 48000))
+        self.assertIn("muy bajito", json.load(self.pedir("/grabacion", callada, X_Frase=frase))["problema"])
+        with patch.object(mi_voz, "revisar", return_value=("", 0, 48000)):
+            self.assertEqual(json.load(self.pedir("/grabacion", callada, X_Frase=frase)), {"problema": ""})
+        self.assertEqual(json.load(self.pedir("/frases"))["hechas"], [0])
+        for cuerpo, cual in (callada, quote("una que nadie pidió")), (b"cualquier cosa", frase), (callada, None):
+            with self.subTest(cual, largo=len(cuerpo)):
+                self.assertEqual(self.pedir("/grabacion", cuerpo, X_Frase=cual).status, 400)
+
+    def test_arma_su_voz_y_dice_cuanto_lleva(self):
+        def falla():
+            yield 0.5
+            raise ValueError("No pude armar tu voz con estas grabaciones")
+
+        with patch.object(computadora, "despierta") as despierta:
+            for avance, eventos in (
+                (iter([0.5, 1.0]), [{"tipo": "avance", "parte": 0.5}, {"tipo": "avance", "parte": 1.0}]),
+                (falla(), [{"tipo": "avance", "parte": 0.5}, {"tipo": "error", "texto": "No pude armar tu voz con estas grabaciones."}]),
+            ):
+                with self.subTest(eventos[-1]["tipo"]), patch.object(mi_voz, "armar", return_value=avance):
+                    self.assertEqual([evento for renglon in self.pedir("/armar", {}) if (evento := json.loads(renglon))["tipo"] != "sigo"], eventos)
+        self.assertEqual([uno.args[0] for uno in despierta.call_args_list], [True, False] * 2)  # que la PC no se duerma a la mitad
+
+    def test_se_pide_hablando(self):
+        for pedido in "Graba mi voz", "quiero grabar mi voz", "¿Puedes aprender mi voz?", "Vision, graba mi voz para que hables como yo", "habla con mi voz":
+            with self.subTest(pedido):
+                self.assertEqual([evento["tipo"] for evento in self.mandar(pedido, voz=True)][:2], ["texto", "grabar"])
+        self.assertEqual(de("grabar", self.mandar("¿Cómo grabo un video?", "Con la cámara."), "tipo"), [])
+        config.MI_VOZ.mkdir()
+        (config.MI_VOZ / "voz.json").write_text("{}", encoding="utf-8")  # ya la tiene
+        self.assertEqual(de("gusto", self.mandar("habla con mi voz"), "quien"), ["Mi voz"])
+        eventos = self.mandar("cambia tu voz")
+        self.assertEqual(de("gusto", eventos, "tipo"), [])
+        self.assertIn("solo con tu voz", "".join(de("texto", eventos)))
+        self.assertEqual(de("grabar", self.mandar("graba mi voz"), "tipo"), ["grabar"])  # para sumarle más frases
 
 
 class Estado(Ventana):

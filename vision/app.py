@@ -26,8 +26,8 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from . import (
-    agenda, agente, averiguar, buscador, computadora, config, ejecucion, estudio, herramientas, motor, oido, ollama, programador, rag, rastreador,
-    router, tablas,
+    agenda, agente, averiguar, buscador, computadora, config, ejecucion, estudio, herramientas, mi_voz, motor, oido, ollama, programador, rag,
+    rastreador, router, tablas, voz_propia,
 )
 from .calculadora import cuenta_directa
 from .catalogo import Catalogo
@@ -168,6 +168,15 @@ GUSTOS = {
     r"apagate|cierrate|(?:apaga|cierra) (?:the )?vision":
         ({}, "Para apagarme, cierra esta ventana: ahí suelto la memoria de tu tarjeta gráfica."),
 }
+OTRA_VOZ = re.compile(next(patron for patron, (cambia, _) in GUSTOS.items() if "otra" in cambia))
+# «Graba mi voz» abre la grabación. «Habla con mi voz» también, si todavía no la grabó.
+GRABAR_VOZ = re.compile(
+    r"(?:(?:quiero|vamos a|puedes|podrias|oye|vision) )*(?:vuelve a )?(?:graba(?:r|me)?|aprende(?:r|te)?|copia(?:r)?|clona(?:r)?|imita(?:r)?)"
+    r" (?:otra vez |de nuevo )?mi voz(?: .{0,30})?"
+)
+CON_MI_VOZ = re.compile(
+    r"(?:(?:quiero|que|puedes|podrias|oye|vision) )*(?:habla(?:me|r|s)?|hables|usa(?:r)?|uses|pon(?:te|er)?|responde(?:me)?|contesta(?:me)?) (?:con )?mi voz"
+)
 FALLO = "Algo me falló por dentro. Inténtalo otra vez y, si vuelve a pasar, cierra esta ventana y ábrela de nuevo."
 CABECERAS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
@@ -336,6 +345,24 @@ class Turno:
         else:
             self._conversar(charla, resto if orden == "/agente" else self.texto)
 
+    def _de_su_voz(self, dicho):
+        """«Graba mi voz», «habla con mi voz» y, si ya la tiene, «cambia tu voz». Devuelve qué contestó."""
+        lista = (config.MI_VOZ / "voz.json").is_file()
+        if lista and OTRA_VOZ.fullmatch(dicho):
+            respuesta = "Ya hablo solo con tu voz. Si quieres que suene mejor, di «graba mi voz» y me lees más frases."
+        elif lista and CON_MI_VOZ.fullmatch(dicho):
+            self.avisar("gusto", quien=voz_propia.NOMBRE, voz=True)
+            respuesta = "Listo, así sueno con tu voz."
+        elif GRABAR_VOZ.fullmatch(dicho) or CON_MI_VOZ.fullmatch(dicho):
+            respuesta = "Vamos a grabar tu voz: te muestro frases cortas y tú las lees."
+            self.avisar("texto", texto=respuesta)  # sin decirlo: el micrófono se abre enseguida
+            self.avisar("grabar")
+            return respuesta
+        else:
+            return ""
+        self.mostrar(respuesta)
+        return respuesta
+
     def _conversar(self, charla, pregunta):
         hecho, dicho, notas = [], palabras(pregunta), charla.memoria.notas()
         if OLVIDA_TODO.fullmatch(dicho):
@@ -353,6 +380,8 @@ class Turno:
             permitido = herramientas.autorizar("energia", {"accion": accion}, self.aprobar)
             respuesta = computadora.energia(accion) if permitido else "De acuerdo, no la toco."
             self.mostrar(respuesta)
+        elif respuesta := self._de_su_voz(dicho):
+            pass
         elif gusto := next((gusto for patron, gusto in GUSTOS.items() if re.fullmatch(patron, dicho)), None):
             self.avisar("gusto", **gusto[0])
             respuesta = gusto[1]
@@ -689,6 +718,8 @@ class Puerta(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/estado" and self._permitido():
             return self._responder(200, self.cabina.estado())
+        if self.path == "/frases" and self._permitido():
+            return self._responder(200, mi_voz.estado())
         archivo = WEB / ("index.html" if self.path == "/" else self.path[1:])
         if self._permitido(con_clave=False) and archivo.parent == WEB and archivo.is_file():
             return self._responder(200, archivo.read_bytes(), TIPOS[archivo.suffix])
@@ -698,7 +729,7 @@ class Puerta(BaseHTTPRequestHandler):
         ruta = {
             "/mensaje": self._mensaje, "/oir": self._oir, "/voz": self._voz,
             "/permiso": self._permiso, "/detener": self._detener, "/descargar": self._descargar, "/cargar": self._cargar,
-            "/documento": self._documento, "/abrir": self._abrir, "/enlace": self._enlace,
+            "/documento": self._documento, "/abrir": self._abrir, "/enlace": self._enlace, "/grabacion": self._grabacion, "/armar": self._armar,
         }.get(self.path)
         largo = self.headers.get("Content-Length", "")
         cabe = largo.isdecimal() and int(largo) <= (MAX_DOCUMENTO if self.path == "/documento" else MAX_CUERPO)
@@ -721,6 +752,22 @@ class Puerta(BaseHTTPRequestHandler):
         datos = json.loads(cuerpo)
         audio = self.cabina.voz.sintetizar(datos["texto"][:2000], datos.get("voz", ""), datos.get("velocidad", 0))
         self._responder(200, audio, "audio/wav")
+
+    def _grabacion(self, cuerpo):
+        """Una frase que leyó para prestarle su voz. Si no sirve, contesta por qué."""
+        self._responder(200, {"problema": mi_voz.guardar(unquote(self.headers["X-Frase"]), cuerpo)})
+
+    def _armar(self, _):
+        def avance():
+            try:
+                yield from ({"tipo": "avance", "parte": parte} for parte in mi_voz.armar())
+            except (OSError, ValueError) as error:
+                yield {"tipo": "error", "texto": f"{error}."}
+
+        computadora.despierta(True)
+        with contextlib.suppress(OSError):  # cerraron la ventana
+            self._transmitir(avance())
+        computadora.despierta(False)
 
     def _permiso(self, cuerpo):
         datos = json.loads(cuerpo)

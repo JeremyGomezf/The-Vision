@@ -1,10 +1,15 @@
 import io
+import os
 import sys
+import tempfile
 import unittest
 import wave
-from unittest.mock import patch
+from array import array
+from pathlib import Path
+from unittest.mock import Mock, patch
 
-from vision import config, voz
+import apoyo  # noqa: F401  (que no use la voz de nadie)
+from vision import config, voz, voz_propia
 from vision.voz import Frases, para_decir
 
 
@@ -77,6 +82,26 @@ class VozDelSistema(unittest.TestCase):
     def test_fuera_de_windows_lo_explica(self):
         with patch.object(sys, "platform", "linux"), self.assertRaisesRegex(voz.ErrorVoz, "Windows"):
             voz.Voz().preparar()
+
+    def test_si_grabo_la_suya_no_hay_otra(self):
+        with tempfile.TemporaryDirectory() as carpeta, patch.object(config, "MI_VOZ", Path(carpeta)), patch.object(voz.Voz, "_abrir") as abrir:
+            esta, suya = voz.Voz(), Mock(**{"decir.return_value": array("h", [1] * 100)})
+            esta._voces = {"Raul": 0, "Sabina": 1}
+            self.assertEqual(esta.preparar(), ["Raul", "Sabina"])
+            (Path(carpeta) / "voz.json").write_text("{}", encoding="utf-8")
+            abrir.reset_mock()
+            with patch.object(voz_propia, "abrir", return_value=suya) as leer:
+                self.assertEqual(esta.preparar(), [voz_propia.NOMBRE])
+                for _ in range(2):
+                    self.assertTrue(esta.sintetizar("Hola.", "Sabina", 3).startswith(b"RIFF"))
+            suya.decir.assert_called_with("Hola.", 3)
+            leer.assert_called_once()  # se queda en memoria
+            abrir.assert_not_called()  # la de Windows ya no hace falta
+            os.utime(Path(carpeta) / "voz.json", (1, 1))  # cambió, y ahora está dañada: mejor la de Windows que quedarse mudo
+            with patch.object(voz_propia, "abrir", side_effect=ValueError) as leer:
+                self.assertEqual(esta.preparar(), ["Raul", "Sabina"])
+                self.assertEqual(esta.preparar(), ["Raul", "Sabina"])
+            leer.assert_called_once()
 
     @unittest.skipUnless(sys.platform == "win32", "usa la voz de Windows")
     def test_habla_de_verdad(self):

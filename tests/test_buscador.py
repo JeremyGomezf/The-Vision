@@ -6,7 +6,7 @@ from email.utils import formatdate
 from pathlib import Path
 from unittest.mock import patch
 
-from tests import apoyo  # noqa: F401  (que las pruebas no toquen el índice de nadie)
+import apoyo  # noqa: F401  (que las pruebas no toquen el índice de nadie)
 from vision import buscador, config, internet, rastreador
 from vision.buscador import Pregunta, limpia, tema
 from vision.catalogo import Catalogo
